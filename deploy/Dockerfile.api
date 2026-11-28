@@ -1,0 +1,37 @@
+# SUP API image for the demo stand (M-067).
+#
+# Build context is the repository root; only apps/ and packages/ are copied. sup_conf_xml is never copied.
+# Argon2id is a native dependency of the identity module, so the build stage carries a C toolchain and the runtime
+# stage receives the already-built node_modules.
+
+FROM oven/bun:1.4.5 AS build
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY package.json bun.lock bunfig.toml tsconfig.base.json tsconfig.json ./
+COPY apps ./apps
+COPY packages ./packages
+
+# Nested workspace node_modules of the host must never leak into the image.
+RUN rm -rf apps/*/node_modules packages/*/node_modules apps/web/dist
+
+RUN bun install --frozen-lockfile
+
+FROM oven/bun:1.4.5 AS runtime
+WORKDIR /app
+
+ENV NODE_ENV=staging \
+    LOG_LEVEL=info \
+    BUSINESS_TIME_ZONE=Europe/Moscow \
+    PORT=3000
+
+COPY --from=build /app /app
+
+EXPOSE 3000
+USER bun
+
+# /healthz is liveness, /readyz is the database/migration readiness gate used by compose.
+CMD ["bun", "run", "apps/api/src/stand/server.ts"]

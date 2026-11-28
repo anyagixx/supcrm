@@ -1,0 +1,28 @@
+<V-M-063 MODULE="M-063" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/data/src/postgres/finance/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/data/src/postgres/finance/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Billing and payroll aggregates round-trip exact decimal totals and posted locks.</scenario-1>
+    <scenario-2 kind="failure">Reporting projections reject a client-scoped caller without payroll detail.</scenario-2>
+    <scenario-3 kind="side-effect">Two workers cannot claim the same job run; the second claim is refused.</scenario-3>
+    <scenario-4 kind="side-effect">An outbox message commits with the business write and survives a rollback test.</scenario-4>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[PostgresRepositoriesFinance][ReportingPorts][BLOCK_READ_PROJECTION]</marker-1>
+    <marker-2>[PostgresRepositoriesFinance][JobStore][BLOCK_CLAIM_RUN]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+    <note-3>PostgreSQL-dependent checks require DATABASE_URL and skip with an explicit message when it is absent; CI supplies a PostgreSQL 16 service.</note-3>
+  </notes>
+</V-M-063>

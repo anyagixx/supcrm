@@ -1,0 +1,46 @@
+<M-063 NAME="PostgresRepositoriesFinance" TYPE="DATA_LAYER" STATUS="done">
+  <purpose>Implement PostgreSQL adapters for billing, payroll, finance views, reporting, files, notifications, jobs and outbox ports.</purpose>
+  <path>packages/data/src/postgres/finance/index.ts</path>
+  <source-path>packages/data/src/postgres/finance/index.ts</source-path>
+  <test-path>packages/data/src/postgres/finance/index.test.ts</test-path>
+  <depends>M-002,M-030,M-031,M-032,M-033,M-040,M-044,M-053,M-055,M-060</depends>
+  <verification-ref>V-M-063</verification-ref>
+
+  <annotations>
+    <symbol-createBillingPayrollRepositories PURPOSE="Bind LUVr and payslip ports with exact decimal totals and posted locks." />
+    <symbol-createReportingFinanceReadPorts PURPOSE="Bind M-033 and M-053 read ports to SQL projections with deterministic ordering." />
+    <symbol-createPlatformStores PURPOSE="Bind file metadata, notification outbox, job store with row locks and audit log." />
+  </annotations>
+
+  <contract>
+    <purpose>Implement PostgreSQL adapters for billing, payroll, finance views, reporting, files, notifications, jobs and outbox ports.</purpose>
+    <inputs>
+      <param name="client" type="PgClient" description="Transaction-bound PostgreSQL client." />
+      <param name="options" type="FinanceRepositoryOptions" description="Clock, id generator and logger." />
+    </inputs>
+    <outputs>
+      <param name="repositories" type="FinanceRepositories" description="Port-compatible adapters for billing, payroll, reporting, jobs and outbox." />
+    </outputs>
+    <errors>
+      <error code="POSTGRESFINANCE_INVALID_INPUT" description="Malformed input rejected before SQL execution." />
+      <error code="POSTGRESFINANCE_POLICY_VIOLATION" description="Scope or permission violation detected by the adapter." />
+      <error code="POSTGRESFINANCE_NOT_FOUND" description="Aggregate absent within the caller scope." />
+      <error code="POSTGRESFINANCE_VERSION_CONFLICT" description="Optimistic version mismatch." />
+      <error code="POSTGRESFINANCE_LOCK_UNAVAILABLE" description="Job claim could not acquire a lease." />
+    </errors>
+    <invariants>
+      <invariant-1>Job claims use row locks so two workers never execute the same run.</invariant-1>
+      <invariant-2>Reporting projections are read-only, deterministic and exact-decimal.</invariant-2>
+      <invariant-3>Outbox messages commit in the same transaction as the business write.</invariant-3>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-0>Implementation evidence: 27 Bun tests, all green against a live PostgreSQL 16 database (job claims with SKIP LOCKED, outbox atomicity, exact decimal reporting projections and payroll/billing repositories exercised).</note-0>
+    <note-00>Schema-constrained mappings are documented: single payslip rate column, RFC payment markers, per-run job settings in history, derived file revision fields and current-row billing time.</note-00>
+    <note-1>Financial adapters never expose payroll detail to client-scoped callers; redaction stays in the domain layer.</note-1>
+    <note-2>Full-text search uses PostgreSQL FTS behind the M-044 search port.</note-2>
+    <note-3>Integration tests run against PostgreSQL in CI and skip explicitly when DATABASE_URL is absent.</note-3>
+  </notes>
+
+</M-063>

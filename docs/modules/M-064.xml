@@ -1,0 +1,44 @@
+<M-064 NAME="DemoSeedGenerator" TYPE="UTILITY" STATUS="done" DEPENDS="M-060,M-061,M-062,M-063,M-055">
+  <purpose>Generate a deterministic, idempotent synthetic dataset that makes the demo stand realistic and verifiable.</purpose>
+  <path>packages/testing/src/seed/index.ts</path>
+  <source-path>packages/testing/src/seed/index.ts</source-path>
+  <test-path>packages/testing/src/seed/index.test.ts</test-path>
+  <depends>M-060,M-061,M-062,M-063,M-055</depends>
+  <verification-ref>V-M-064</verification-ref>
+
+  <annotations>
+    <symbol-createSeedPlan PURPOSE="Build the deterministic seed plan from a fixed seed key and volume profile." />
+    <symbol-runSeed PURPOSE="Apply the plan idempotently and report inserted, updated and skipped counts." />
+    <symbol-verifySeed PURPOSE="Assert expected counts, status distribution and ledger balances after seeding." />
+  </annotations>
+
+  <contract>
+    <purpose>Generate a deterministic, idempotent synthetic dataset that makes the demo stand realistic and verifiable.</purpose>
+    <inputs>
+      <param name="profile" type="SeedProfile" description="Volume profile (large: hundreds of tasks, 24 months of history) and fixed seed key." />
+      <param name="repositories" type="SeedRepositories" description="Transaction-bound repository ports for every seeded aggregate." />
+    </inputs>
+    <outputs>
+      <param name="report" type="SeedReport" description="Inserted/updated/skipped counts, generated demo credentials and verification totals." />
+    </outputs>
+    <errors>
+      <error code="DEMOSEED_INVALID_INPUT" description="Unknown profile, seed key or volume value." />
+      <error code="DEMOSEED_ALREADY_SEEDED" description="Idempotent re-run detected an incompatible dataset." />
+      <error code="DEMOSEED_VERIFICATION_FAILED" description="Expected counts or balances do not match the generated dataset." />
+    </errors>
+    <invariants>
+      <invariant-1>The same seed key always produces the same counts and totals.</invariant-1>
+      <invariant-2>Re-running the seed never duplicates rows.</invariant-2>
+      <invariant-3>Generated data satisfies domain invariants enforced by the existing modules and contains no real personal data.</invariant-3>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-0>Implementation evidence: 25 Bun tests (17 pure + 8 live), a deterministic plan hash and 76,179 rows across 63 tables at the large profile; live verification runs 101 checks including status distributions, ledger reversal nets and payroll reconciliation.</note-0>
+    <note-00>Deferred: real argon2 password hashes for printed demo credentials (stand wiring), cloud prices, file metadata, notes, audit/outbox rows, derived ledger aggregates and the circular primary-database link.</note-00>
+    <note-1>Synthetic Russian-language data only; no 1C infobase export is used or required.</note-1>
+    <note-2>Demo credentials are printed once by the CLI and never committed.</note-2>
+    <note-3>Seed verification reuses the M-056 golden scenario and M-053 fixture expectations where applicable.</note-3>
+  </notes>
+
+</M-064>

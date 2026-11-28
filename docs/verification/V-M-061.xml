@@ -1,0 +1,28 @@
+<V-M-061 MODULE="M-061" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/data/src/postgres/core/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/data/src/postgres/core/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Identity, directory and rate repositories round-trip exact values inside a transaction.</scenario-1>
+    <scenario-2 kind="failure">A stale optimistic version is rejected with a typed conflict and the row is unchanged.</scenario-2>
+    <scenario-3 kind="failure">A cross-tenant read returns not-found without leaking existence.</scenario-3>
+    <scenario-4 kind="side-effect">Session rotation and reference-data writes commit atomically with their audit rows.</scenario-4>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[PostgresRepositoriesCore][IdentityRepositories][BLOCK_APPLY_VERSIONED_UPDATE]</marker-1>
+    <marker-2>[PostgresRepositoriesCore][DirectoryRepositories][BLOCK_SCOPE_QUERY]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+    <note-3>PostgreSQL-dependent checks require DATABASE_URL and skip with an explicit message when it is absent; CI supplies a PostgreSQL 16 service.</note-3>
+  </notes>
+</V-M-061>

@@ -1,0 +1,27 @@
+<V-M-060 MODULE="M-060" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/data/src/schema/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/data/src/schema/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Migrations apply from an empty database and re-running the plan is a no-op.</scenario-1>
+    <scenario-2 kind="failure">A table breaking the tenant/version/scale convention is rejected before migration.</scenario-2>
+    <scenario-3 kind="side-effect">Schema metadata reports exact decimal and minute scales for every persisted aggregate.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[DatabaseSchema][MigrationPlanner][BLOCK_PLAN_MIGRATIONS]</marker-1>
+    <marker-2>[DatabaseSchema][SchemaRegistry][BLOCK_VALIDATE_CONVENTIONS]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+    <note-3>PostgreSQL-dependent checks require DATABASE_URL and skip with an explicit message when it is absent; CI supplies a PostgreSQL 16 service.</note-3>
+  </notes>
+</V-M-060>

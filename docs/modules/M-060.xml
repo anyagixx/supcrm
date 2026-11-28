@@ -1,0 +1,44 @@
+<M-060 NAME="DatabaseSchema" TYPE="DATA_LAYER" STATUS="done">
+  <purpose>Define the PostgreSQL schema, typed Drizzle tables and versioned SQL migrations for every persisted aggregate.</purpose>
+  <path>packages/data/src/schema/index.ts</path>
+  <source-path>packages/data/src/schema/index.ts</source-path>
+  <test-path>packages/data/src/schema/index.test.ts</test-path>
+  <depends>M-001,M-002</depends>
+  <verification-ref>V-M-060</verification-ref>
+
+  <annotations>
+    <symbol-createSchemaRegistry PURPOSE="Expose typed Drizzle table definitions grouped by bounded context." />
+    <symbol-listMigrations PURPOSE="Return the immutable prefix-ordered SQL migration plan with checksums." />
+    <symbol-resolveTableMetadata PURPOSE="Map a domain aggregate field to its table, column, scale and nullability." />
+    <symbol-validateSchemaAgainstFoundation PURPOSE="Prove the schema obeys the M-002 conventions before migrations run." />
+  </annotations>
+
+  <contract>
+    <purpose>Define the PostgreSQL schema, typed Drizzle tables and versioned SQL migrations for every persisted aggregate.</purpose>
+    <inputs>
+      <param name="registry" type="SchemaRegistry" description="Typed tables grouped by bounded context with tenant, version and audit columns." />
+      <param name="migrationPlan" type="MigrationPlan" description="Immutable forward-only SQL steps consumable by the M-002 runner." />
+    </inputs>
+    <outputs>
+      <param name="migrations" type="Migration[]" description="Checksummed forward migrations for identity, directories, delivery, finance and platform tables." />
+      <param name="metadata" type="TableMetadata" description="Column metadata with exact decimal and minute scales." />
+    </outputs>
+    <errors>
+      <error code="DATABASESCHEMA_INVALID_INPUT" description="Schema definition or migration step is malformed or duplicated." />
+      <error code="DATABASESCHEMA_CONVENTION_VIOLATION" description="A table or column breaks an M-002 convention (tenant, version, timestamps, scale)." />
+    </errors>
+    <invariants>
+      <invariant-1>Every persisted table carries a tenant column, bigint version, created/updated timestamps and exact numeric scales.</invariant-1>
+      <invariant-2>Migrations are forward-only, immutable and checksummed; the registry never mutates an applied step.</invariant-2>
+      <invariant-3>Schema metadata matches the domain aggregate field names and scales used by the repository adapters.</invariant-3>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-0>Implementation evidence: 31 Bun tests (identifier quoting regression included), 93 registered tables (91 public), 149 foreign keys, 343 indexes, 16 forward-only migrations and 38 canonical enum/code sets seeded from module constants. Plus: every DDL identifier is quoted after a reserved-keyword defect (“right”, “group”) was found by live apply; all 16 migrations applied cleanly and re-applied as a no-op on PostgreSQL 16.</note-0>
+    <note-1>The stand phase operationalises already approved use cases; it adds no business scope.</note-1>
+    <note-2>Schema is derived from domain aggregates, not from 1C form layouts, keeping parity logic in the existing modules.</note-2>
+    <note-3>PostgreSQL integration tests run in CI through a service container and skip explicitly when DATABASE_URL is absent.</note-3>
+  </notes>
+
+</M-060>

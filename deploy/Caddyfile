@@ -1,0 +1,43 @@
+# Front door for the SUP demo stand (M-067).
+#
+# SUP_SITE_ADDRESS controls TLS:
+#   ":80"                 -> plain HTTP, reachable by IP (default for review)
+#   "stand.example.com"   -> Caddy provisions and renews a public certificate automatically
+#
+# Caddy never receives a secret; the API terminates authentication on its own origin.
+
+{
+	admin off
+	email {$SUP_ACME_EMAIL:stand@example.invalid}
+}
+
+{$SUP_SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	log {
+		output stdout
+		format console
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+	}
+
+	# API, probes and generated OpenAPI document.
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+	handle /healthz {
+		reverse_proxy api:3000
+	}
+	handle /readyz {
+		reverse_proxy api:3000
+	}
+
+	# Built web bundle (Vite dist served by the web container's Caddy).
+	handle {
+		reverse_proxy web:80
+	}
+}

@@ -1,0 +1,27 @@
+<V-M-066 MODULE="M-066" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/web/src/runtime/index.test.tsx</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/web/src/runtime/index.test.tsx</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Each role lands on its permitted workspace and forbidden deep links are denied.</scenario-1>
+    <scenario-2 kind="failure">A client route never receives payroll, rate or internal comment payloads.</scenario-2>
+    <scenario-3 kind="side-effect">A transition saved through the HTTP adapter refreshes the mounted workbench state.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[WebRuntimeWiring][RuntimeRoutes][BLOCK_MOUNT_ROUTE]</marker-1>
+    <marker-2>[WebRuntimeWiring][HttpAdapters][BLOCK_MAP_DTO]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+    <note-3>PostgreSQL-dependent checks require DATABASE_URL and skip with an explicit message when it is absent; CI supplies a PostgreSQL 16 service.</note-3>
+  </notes>
+</V-M-066>

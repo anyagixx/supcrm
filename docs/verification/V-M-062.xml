@@ -1,0 +1,28 @@
+<V-M-062 MODULE="M-062" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/data/src/postgres/delivery/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/data/src/postgres/delivery/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Task, project and RFC aggregates round-trip lifecycle dates, history and versions.</scenario-1>
+    <scenario-2 kind="failure">A version conflict on a task transition leaves the row, history and ledger untouched.</scenario-2>
+    <scenario-3 kind="side-effect">Posting and unposting move ledger rows atomically and balances return to the prior value.</scenario-3>
+    <scenario-4 kind="side-effect">Changing a task client re-points linked work entries in the same transaction.</scenario-4>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[PostgresRepositoriesDelivery][TaskRepositories][BLOCK_APPLY_TRANSITION]</marker-1>
+    <marker-2>[PostgresRepositoriesDelivery][LedgerStore][BLOCK_POST_MOVEMENTS]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+    <note-3>PostgreSQL-dependent checks require DATABASE_URL and skip with an explicit message when it is absent; CI supplies a PostgreSQL 16 service.</note-3>
+  </notes>
+</V-M-062>

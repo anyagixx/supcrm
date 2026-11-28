@@ -14,7 +14,23 @@ concurrency:
 jobs:
   quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sup
+          POSTGRES_PASSWORD: sup_ci_password
+          POSTGRES_DB: sup_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sup -d sup_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://sup:sup_ci_password@127.0.0.1:5432/sup_ci
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

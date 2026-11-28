@@ -8,4 +8,7 @@
   <Phase-7 name="Workbenches editors and client portal" status="done" steps="3" />
   <Phase-8 name="Analytics jobs and administration" status="done" steps="3" />
   <Phase-9 name="Parity hardening and cutover" status="done" steps="2" />
+  <Phase-10 name="PostgreSQL persistence" status="done" steps="4" />
+  <Phase-11 name="Demo data HTTP and web runtime" status="done" steps="3" />
+  <Phase-12 name="Test stand deployment" status="done" steps="1" />
 </PlanIndex>

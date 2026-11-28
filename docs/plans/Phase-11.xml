@@ -1,0 +1,53 @@
+<Phase-11 name="Demo data HTTP and web runtime" status="done">
+  <goal>Produce a realistic deterministic demo dataset, expose the domain over validated HTTP routes and mount the web features.</goal>
+  <scope>
+    <in-scope>Only the listed modules, their planned source/test files and controller-owned index updates.</in-scope>
+    <out-of-scope>Other phase modules, unapproved legacy fixes and production data.</out-of-scope>
+  </scope>
+  <assumptions>
+    <assumption-1>The approved requirements, technology stack and parity-first policy remain authoritative.</assumption-1>
+    <assumption-2>Every module has a verification file before implementation begins.</assumption-2>
+    <assumption-3>The stand operationalises approved use cases and adds no business scope.</assumption-3>
+  </assumptions>
+  <dependencies>
+    <dependency-1>Phase-10 exit criteria are met.</dependency-1>
+    <dependency-2>The UI feature interfaces from M-050, M-051 and M-052 remain unchanged.</dependency-2>
+    <dependency-3>Demo credentials and volumes are approved.</dependency-3>
+  </dependencies>
+
+  <step-1 module="M-064" status="done">
+    <description>Generate the deterministic large-profile dataset and verify it. Focus: hundreds of tasks across all twelve statuses, 24 months of work, billing and payroll consistency.</description>
+    <acceptance>The same seed key reproduces identical counts and totals, re-seeding is idempotent, and balances reconcile. Module checks pass.</acceptance>
+    <verification-ref>V-M-064</verification-ref>
+  </step-1>
+  <step-2 module="M-065" status="done">
+    <description>Expose validated versioned REST routes and DTOs for the domain services. Focus: thin routes, stable errors, If-Match and idempotency.</description>
+    <acceptance>Route contract tests pass, invalid input and stale versions return stable errors, and client routes stay redacted. Module checks pass.</acceptance>
+    <verification-ref>V-M-065</verification-ref>
+  </step-2>
+  <step-3 module="M-066" status="done">
+    <description>Mount the workbench, editors, client portal and reporting in the shell with HTTP adapters and demo auth. Focus: role landing, deep links and redaction.</description>
+    <acceptance>Each role lands on its permitted workspace and client routes never receive payroll detail. Module checks pass.</acceptance>
+    <verification-ref>V-M-066</verification-ref>
+  </step-3>
+
+  <verification-plan>
+    <verification-1>Run each module check from its canonical verification file.</verification-1>
+    <verification-2>Record command digest, evidence and any approved parity exception.</verification-2>
+    <verification-final>Phase exit: strict lint has 0 errors and 0 warnings; index/entity fields agree.</verification-final>
+  </verification-plan>
+
+  <risks>
+    <risk-1>Schema or adapter drift from domain ports is caught by contract tests, not by review alone.</risk-1>
+    <risk-2>PostgreSQL-dependent checks need a database; they skip explicitly without DATABASE_URL so CI stays honest.</risk-2>
+  </risks>
+
+  <evidence>
+    <evidence-1>Seed report with counts, totals and demo credentials printed once.</evidence-1>
+    <evidence-2>OpenAPI document and route contract test output per endpoint.</evidence-2>
+  </evidence>
+
+  <rollback>
+    <rollback-1>Reseed through M-064; the stand dataset is synthetic and disposable.</rollback-1>
+  </rollback>
+</Phase-11>

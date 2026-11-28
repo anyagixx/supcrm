@@ -40,4 +40,12 @@
   <M-055 NAME="BackgroundJobs" TYPE="INTEGRATION" STATUS="done" DEPENDS="M-002,M-004,M-026,M-040,M-041,M-042,M-044" PATH="apps/api/src/jobs/index.ts" VERIFICATION_REF="V-M-055" />
   <M-056 NAME="ParityVerification" TYPE="UTILITY" STATUS="done" DEPENDS="M-005,M-006,M-020,M-021,M-022,M-030,M-031,M-032,M-053" PATH="packages/testing/src/parity/index.ts" VERIFICATION_REF="V-M-056" />
   <M-057 NAME="DeploymentCutover" TYPE="ENTRY_POINT" STATUS="done" DEPENDS="M-004,M-006,M-054,M-056" PATH="apps/api/src/deployment/index.ts" VERIFICATION_REF="V-M-057" />
+  <M-060 NAME="DatabaseSchema" TYPE="DATA_LAYER" STATUS="done" DEPENDS="M-001,M-002" PATH="packages/data/src/schema/index.ts" VERIFICATION_REF="V-M-060" />
+  <M-061 NAME="PostgresRepositoriesCore" TYPE="DATA_LAYER" STATUS="done" DEPENDS="M-002,M-003,M-010,M-011,M-012,M-013,M-014,M-060" PATH="packages/data/src/postgres/core/index.ts" VERIFICATION_REF="V-M-061" />
+  <M-062 NAME="PostgresRepositoriesDelivery" TYPE="DATA_LAYER" STATUS="done" DEPENDS="M-002,M-020,M-021,M-022,M-024,M-025,M-026,M-027,M-028,M-030,M-060" PATH="packages/data/src/postgres/delivery/index.ts" VERIFICATION_REF="V-M-062" />
+  <M-063 NAME="PostgresRepositoriesFinance" TYPE="DATA_LAYER" STATUS="done" DEPENDS="M-002,M-030,M-031,M-032,M-033,M-040,M-044,M-053,M-055,M-060" PATH="packages/data/src/postgres/finance/index.ts" VERIFICATION_REF="V-M-063" />
+  <M-064 NAME="DemoSeedGenerator" TYPE="UTILITY" STATUS="done" DEPENDS="M-060,M-061,M-062,M-063,M-055" PATH="packages/testing/src/seed/index.ts" VERIFICATION_REF="V-M-064" />
+  <M-065 NAME="DomainHttpApi" TYPE="ENTRY_POINT" STATUS="done" DEPENDS="M-003,M-007,M-020,M-021,M-022,M-024,M-025,M-026,M-028,M-031,M-033,M-050,M-051,M-052,M-053,M-054" PATH="apps/api/src/domain-http/index.ts" VERIFICATION_REF="V-M-065" />
+  <M-066 NAME="WebRuntimeWiring" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-008,M-050,M-051,M-052,M-065" PATH="apps/web/src/runtime/index.tsx" VERIFICATION_REF="V-M-066" />
+  <M-067 NAME="DemoStandDeployment" TYPE="INTEGRATION" STATUS="done" DEPENDS="M-057,M-060,M-061,M-062,M-063,M-064,M-065,M-066" PATH="apps/api/src/stand/index.ts" VERIFICATION_REF="V-M-067" />
 </GraphIndex>

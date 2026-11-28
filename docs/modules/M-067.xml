@@ -1,0 +1,46 @@
+<M-067 NAME="DemoStandDeployment" TYPE="INTEGRATION" STATUS="done">
+  <purpose>Package and operate the demo stand: Docker Compose stack, configuration validation, smoke checks and reset procedure.</purpose>
+  <path>apps/api/src/stand/index.ts</path>
+  <source-path>apps/api/src/stand/index.ts</source-path>
+  <test-path>apps/api/src/stand/index.test.ts</test-path>
+  <depends>M-057,M-060,M-061,M-062,M-063,M-064,M-065,M-066</depends>
+  <verification-ref>V-M-067</verification-ref>
+
+  <annotations>
+    <symbol-validateStandConfiguration PURPOSE="Validate environment, ports, volumes and vault references before deployment." />
+    <symbol-planStandDeployment PURPOSE="Produce the compose/stack plan with services, health checks and dependencies." />
+    <symbol-runStandSmoke PURPOSE="Execute HTTP, database and scheduler smoke checks against the running stand." />
+    <symbol-resetStandData PURPOSE="Reset the stand database and reseed deterministically." />
+  </annotations>
+
+  <contract>
+    <purpose>Package and operate the demo stand: Docker Compose stack, configuration validation, smoke checks and reset procedure.</purpose>
+    <inputs>
+      <param name="config" type="StandConfiguration" description="Environment, ports, database and secret references; no raw secret values." />
+      <param name="runtime" type="StandRuntime" description="Docker/compose adapter and HTTP probe client injected by the operator." />
+    </inputs>
+    <outputs>
+      <param name="plan" type="StandDeploymentPlan" description="Ordered service start plan with health gates." />
+      <param name="report" type="StandSmokeReport" description="Per-check results with actionable remediation." />
+    </outputs>
+    <errors>
+      <error code="DEMOSTAND_INVALID_INPUT" description="Configuration, compose file or path is invalid." />
+      <error code="DEMOSTAND_PRECONDITION_FAILED" description="Image, volume, port or parity precondition is missing." />
+      <error code="DEMOSTAND_SMOKE_FAILED" description="A smoke check failed; the stand is reported unhealthy." />
+    </errors>
+    <invariants>
+      <invariant-1>No secret value appears in compose files, logs or the repository.</invariant-1>
+      <invariant-2>A failed health check is reported with remediation and never leaves the database half-seeded.</invariant-2>
+      <invariant-3>Reset and reseed are idempotent.</invariant-3>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-0>Implementation evidence: 23 Bun tests, a real entrypoint that boots against PostgreSQL 16 (16 migrations applied, 6 demo users ensured, domain routes mounted, health/ready probes) and a validated six-service compose stack with an 18-check smoke script.</note-0>
+    <note-00>Deferred: Docker build/compose validation and the live e2e smoke run happen on the stand host; M-031 bridge-ledger and M-013 contract-rate adapters, workload snapshots, leave notifications and the persistent admin console stay typed fail-closed gaps.</note-00>
+    <note-1>The stand is a demo environment, not a production cutover; M-057 owns production runbook logic.</note-1>
+    <note-2>TLS terminates at Caddy; the stand remains reachable by IP for review.</note-2>
+  </notes>
+  <CrossLink to="UC-001" relation="implements" />
+  <CrossLink to="UC-015" relation="implements" />
+</M-067>

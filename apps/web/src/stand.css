@@ -1,0 +1,53 @@
+/* Stand-only base styles. Component styling stays in the M-008 design system. */
+:root {
+  color-scheme: light dark;
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.5;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-block-size: 100%;
+}
+
+body {
+  background: var(--sup-color-background, #f6f7f9);
+  color: var(--sup-color-text, #16181d);
+}
+
+#root {
+  min-block-size: 100vh;
+}
+
+.sup-stand-hints {
+  position: fixed;
+  inset-block-end: 0.75rem;
+  inset-inline-end: 0.75rem;
+  z-index: 40;
+  max-inline-size: 24rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  border-radius: 0.5rem;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+  font-size: 0.8125rem;
+}
+
+.sup-stand-hints summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.sup-stand-hints ul {
+  margin: 0.25rem 0;
+  padding-inline-start: 1rem;
+}
+
+.sup-stand-hints code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}

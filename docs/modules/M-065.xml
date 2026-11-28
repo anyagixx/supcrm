@@ -1,0 +1,50 @@
+<M-065 NAME="DomainHttpApi" TYPE="ENTRY_POINT" STATUS="done">
+  <purpose>Expose validated versioned REST routes and DTOs for the domain services used by the web client.</purpose>
+  <path>apps/api/src/domain-http/index.ts</path>
+  <source-path>apps/api/src/domain-http/index.ts</source-path>
+  <test-path>apps/api/src/domain-http/index.test.ts</test-path>
+  <depends>M-003,M-007,M-020,M-021,M-022,M-024,M-025,M-026,M-028,M-031,M-033,M-050,M-051,M-052,M-053,M-054</depends>
+  <verification-ref>V-M-065</verification-ref>
+
+  <annotations>
+    <symbol-createDomainRoutes PURPOSE="Register task, project, RFC, release, billing, leave, reporting, client-portal and admin routes." />
+    <symbol-createDomainHttpContext PURPOSE="Compose domain services over repository ports and expose request-scoped actors." />
+    <symbol-toWorkbenchApi PURPOSE="Implement the M-050 WorkbenchApi over HTTP endpoints." />
+    <symbol-toEntityApi PURPOSE="Implement the M-051 EntityApi over HTTP endpoints." />
+    <symbol-toClientPortalApi PURPOSE="Implement the M-052 ClientPortalApi over HTTP endpoints." />
+  </annotations>
+
+  <contract>
+    <purpose>Expose validated versioned REST routes and DTOs for the domain services used by the web client.</purpose>
+    <inputs>
+      <param name="services" type="DomainServices" description="Composed domain services with repository and integration ports." />
+      <param name="request" type="HttpRequest" description="Validated body/query/headers with bearer, If-Match and idempotency keys." />
+    </inputs>
+    <outputs>
+      <param name="routes" type="OpenAPIHono" description="Documented versioned routes mounted into the M-007 server." />
+      <param name="dto" type="DomainDto" description="Zod-validated request and response schemas shared with the web adapters." />
+    </outputs>
+    <errors>
+      <error code="DOMAINHTTP_INVALID_INPUT" description="Schema validation failed." />
+      <error code="DOMAINHTTP_UNAUTHENTICATED" description="Missing or invalid bearer session." />
+      <error code="DOMAINHTTP_POLICY_VIOLATION" description="Domain permission or scope denial mapped to a stable envelope." />
+      <error code="DOMAINHTTP_VERSION_CONFLICT" description="If-Match does not match the current aggregate version." />
+      <error code="DOMAINHTTP_NOT_FOUND" description="Aggregate absent or invisible in the caller scope." />
+    </errors>
+    <invariants>
+      <invariant-1>Domain errors map to stable HTTP codes without leaking internal detail.</invariant-1>
+      <invariant-2>Versioned commands require If-Match and mutations honour idempotency keys.</invariant-2>
+      <invariant-3>Client-scoped routes never return internal comments, payroll or rate values.</invariant-3>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-0>Implementation evidence: 23 Bun tests, 78 route registrations under /api/v1, and byte-for-byte adapters for WorkbenchApi, EntityApi and ClientPortalApi, all proven by request-shape tests.</note-0>
+    <note-00>Deferred: workforce editor routes, display-name lookups, optional comment/system/crosswalk seams, payroll run reads and a few secondary mutations; each is reported in the module change summary.</note-00>
+    <note-1>Routes stay thin: validation, authorization, mapping and delegation only.</note-1>
+    <note-2>The UI feature interfaces are fixed by M-050/M-051/M-052, so adapters implement exactly those shapes.</note-2>
+    <note-3>OpenAPI documents every route for the stand walkthrough.</note-3>
+  </notes>
+  <CrossLink to="UC-001" relation="implements" />
+  <CrossLink to="UC-015" relation="implements" />
+</M-065>

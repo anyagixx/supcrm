@@ -1,0 +1,28 @@
+# Example developer override — copy next to docker-compose.yml as docker-compose.override.yml
+#   cp deploy/docker-compose.override.example.yml deploy/docker-compose.override.yml
+# It is NOT used by the stand deployment; it only shortens the local loop.
+#
+# What it changes:
+#   - publishes the API on 127.0.0.1:3000 for direct curl/inspection (never expose this on a public host),
+#   - publishes the web container on 127.0.0.1:8080,
+#   - keeps the front Caddy on plain HTTP so a laptop has no certificate prompts,
+#   - lowers the readiness retry budget for a fast fail-fast loop.
+
+services:
+  api:
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      LOG_LEVEL: debug
+      SUP_DB_WAIT_ATTEMPTS: "10"
+      SUP_DB_WAIT_DELAY_MS: "1000"
+
+  web:
+    ports:
+      - "127.0.0.1:8080:80"
+
+  caddy:
+    environment:
+      SUP_SITE_ADDRESS: ":80"
+    ports:
+      - "127.0.0.1:8088:80"

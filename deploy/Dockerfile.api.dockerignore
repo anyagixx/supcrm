@@ -1,0 +1,10 @@
+# BuildKit ignores these paths when this Dockerfile is used (named dockerignore).
+# sup_conf_xml is deliberately excluded: the source configuration dump must never enter an image.
+sup_conf_xml
+.git
+docs
+deploy
+**/node_modules
+**/dist
+**/*.log
+.mygrace

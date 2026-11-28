@@ -15,7 +15,8 @@
     "test": "bun test --isolate",
     "typecheck": "tsc --noEmit",
     "mygrace:lint": "mygrace lint --strict --path .",
-    "mygrace:verify": "mygrace verify --module M-001 --path ."
+    "mygrace:verify": "mygrace verify --module M-001 --path .",
+    "build": "bun x vite build apps/web"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

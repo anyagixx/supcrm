@@ -1,0 +1,45 @@
+<M-061 NAME="PostgresRepositoriesCore" TYPE="DATA_LAYER" STATUS="done">
+  <purpose>Implement PostgreSQL adapters for identity, workforce, client, contract, rate, reference and infrastructure ports.</purpose>
+  <path>packages/data/src/postgres/core/index.ts</path>
+  <source-path>packages/data/src/postgres/core/index.ts</source-path>
+  <test-path>packages/data/src/postgres/core/index.test.ts</test-path>
+  <depends>M-002,M-003,M-010,M-011,M-012,M-013,M-014,M-060</depends>
+  <verification-ref>V-M-061</verification-ref>
+
+  <annotations>
+    <symbol-createIdentityRepositories PURPOSE="Bind M-003 identity and session ports to PostgreSQL tables." />
+    <symbol-createDirectoryRepositories PURPOSE="Bind client, workforce, infrastructure and reference-data ports." />
+    <symbol-createContractRateRepositories PURPOSE="Bind contract and effective-dated rate ports with exact decimals." />
+  </annotations>
+
+  <contract>
+    <purpose>Implement PostgreSQL adapters for identity, workforce, client, contract, rate, reference and infrastructure ports.</purpose>
+    <inputs>
+      <param name="client" type="PgClient" description="Injected driver-neutral client bound to the caller transaction." />
+      <param name="options" type="CoreRepositoryOptions" description="Clock, id generator and logger; no connection URL or secret." />
+    </inputs>
+    <outputs>
+      <param name="repositories" type="CoreRepositories" description="Port-compatible repositories with optimistic versioning and tenant scoping." />
+    </outputs>
+    <errors>
+      <error code="POSTGRESCORE_INVALID_INPUT" description="Malformed identifier, tenant or value rejected before SQL execution." />
+      <error code="POSTGRESCORE_POLICY_VIOLATION" description="Tenant or authorization scope violation detected by the adapter." />
+      <error code="POSTGRESCORE_NOT_FOUND" description="Row absent or invisible to the caller tenant." />
+      <error code="POSTGRESCORE_VERSION_CONFLICT" description="Optimistic version mismatch on update." />
+    </errors>
+    <invariants>
+      <invariant-1>Every query is tenant-scoped and executed through the injected client; adapters never open their own connections.</invariant-1>
+      <invariant-2>Money and minute values round-trip exactly with no binary floating point.</invariant-2>
+      <invariant-3>Optimistic updates fail with a typed conflict and leave the row unchanged.</invariant-3>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-0>Implementation evidence: 28 Bun tests, all green against a live PostgreSQL 16 database (tenant-scoped RLS, optimistic versioning, exact rate resolution and session rotation exercised).</note-0>
+    <note-00>Schema-gap adaptations are documented: contract subscription/manager/signer fields, single employee rate column, missing telegram/skype contact columns and actor-id owner columns default on read and are rejected typed on write.</note-00>
+    <note-1>Adapters implement the existing port interfaces unchanged; contracts in the domain modules are the source of truth.</note-1>
+    <note-2>Integration tests require DATABASE_URL and skip explicitly without it; CI supplies a PostgreSQL 16 service.</note-2>
+    <note-3>Row-level security is enabled on tenant and client tables as defence in depth behind application checks.</note-3>
+  </notes>
+
+</M-061>

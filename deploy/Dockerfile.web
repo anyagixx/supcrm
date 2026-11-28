@@ -1,0 +1,26 @@
+# SUP web image for the demo stand (M-067).
+#
+# Stage 1 builds the Vite bundle from apps/web (the runtime imports the M-065 browser adapters by relative path, so
+# apps/api/src/domain-http and packages/ must be present). Stage 2 serves the static output with Caddy.
+# sup_conf_xml is never copied.
+
+FROM oven/bun:1.4.5 AS build
+WORKDIR /app
+
+COPY package.json bun.lock bunfig.toml tsconfig.base.json tsconfig.json ./
+COPY apps/web ./apps/web
+COPY apps/api/src/domain-http ./apps/api/src/domain-http
+COPY apps/api/package.json ./apps/api/package.json
+COPY packages ./packages
+
+RUN rm -rf apps/web/node_modules apps/api/node_modules packages/*/node_modules apps/web/dist
+
+RUN bun install --frozen-lockfile
+
+# Same command the repository documents for a local build: bun x vite build apps/web
+RUN bun x vite build apps/web
+
+FROM caddy:2.10-alpine AS runtime
+COPY --from=build /app/apps/web/dist /srv
+COPY deploy/web.Caddyfile /etc/caddy/Caddyfile
+EXPOSE 80

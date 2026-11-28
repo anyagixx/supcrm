@@ -1,0 +1,45 @@
+<M-066 NAME="WebRuntimeWiring" TYPE="UI_COMPONENT" STATUS="done">
+  <purpose>Mount the workbench, editors, client portal and reporting features in the shell with HTTP-backed adapters and demo auth.</purpose>
+  <path>apps/web/src/runtime/index.tsx</path>
+  <source-path>apps/web/src/runtime/index.tsx</source-path>
+  <test-path>apps/web/src/runtime/index.test.tsx</test-path>
+  <depends>M-008,M-050,M-051,M-052,M-065</depends>
+  <verification-ref>V-M-066</verification-ref>
+
+  <annotations>
+    <symbol-createRuntimeRoutes PURPOSE="Map shell route audiences to mounted feature components." />
+    <symbol-createHttpWorkbenchApi PURPOSE="Implement the workbench API over the domain HTTP endpoints." />
+    <symbol-createHttpEntityApi PURPOSE="Implement the editor API with policy and version passing." />
+    <symbol-createHttpClientPortalApi PURPOSE="Implement the client portal API with employer scoping." />
+  </annotations>
+
+  <contract>
+    <purpose>Mount the workbench, editors, client portal and reporting features in the shell with HTTP-backed adapters and demo auth.</purpose>
+    <inputs>
+      <param name="session" type="RuntimeSession" description="Authenticated actor, employee crosswalk and permitted routes." />
+      <param name="http" type="HttpClient" description="Fetch-like transport injected by the host; components never call fetch directly." />
+    </inputs>
+    <outputs>
+      <param name="routes" type="RuntimeRoute[]" description="Renderable shell route entries for manager, developer, support, client, finance and admin." />
+      <param name="adapters" type="RuntimeAdapters" description="Workbench, editor, client-portal and report adapters." />
+    </outputs>
+    <errors>
+      <error code="WEBRUNTIME_INVALID_INPUT" description="Missing session, route or adapter configuration." />
+      <error code="WEBRUNTIME_POLICY_VIOLATION" description="Route audience mismatch or forbidden deep link." />
+    </errors>
+    <invariants>
+      <invariant-1>Routing precedence follows Developer to Manager to Client to First-line from M-050.</invariant-1>
+      <invariant-2>Client routes never receive payroll, rate or internal comment payloads.</invariant-2>
+      <invariant-3>No secret or token value is rendered or embedded in the bundle.</invariant-3>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-0>Implementation evidence: 15 Bun tests covering route mounting per role, guard denial, client prop redaction, re-login and retry surfaces, transport wiring and accessibility.</note-0>
+    <note-00>Deferred: finance/reporting/payroll/admin/projects/service-desk feature UIs (no web feature exists yet), cookie auth, cross-tab session sync and inherited domain route gaps.</note-00>
+    <note-1>The runtime is thin composition; business rules stay in the feature and domain modules.</note-1>
+    <note-2>Failure states (auth expired, server unavailable) render accessible retry screens.</note-2>
+  </notes>
+  <CrossLink to="UC-001" relation="implements" />
+  <CrossLink to="UC-015" relation="implements" />
+</M-066>

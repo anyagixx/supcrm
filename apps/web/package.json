@@ -19,7 +19,12 @@
     "./features/client-portal": {
       "types": "./src/features/client-portal/index.tsx",
       "import": "./src/features/client-portal/index.tsx"
-    }
+    },
+    "./runtime": {
+      "types": "./src/runtime/index.tsx",
+      "import": "./src/runtime/index.tsx"
+    },
+    "./features/reporting": null
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.4",
@@ -36,5 +41,10 @@
     "@vitejs/plugin-react": "6.3.0",
     "jsdom": "31.0.1",
     "vite": "8.4.0"
+  },
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite",
+    "preview": "vite preview"
   }
 }

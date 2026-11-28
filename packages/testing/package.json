@@ -7,6 +7,10 @@
     "./parity": {
       "types": "./src/parity/index.ts",
       "import": "./src/parity/index.ts"
+    },
+    "./seed": {
+      "types": "./src/seed/index.ts",
+      "import": "./src/seed/index.ts"
     }
   },
   "dependencies": {

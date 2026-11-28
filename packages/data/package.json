@@ -15,6 +15,22 @@
     "./ledger": {
       "types": "./src/ledger/index.ts",
       "import": "./src/ledger/index.ts"
+    },
+    "./schema": {
+      "types": "./src/schema/index.ts",
+      "import": "./src/schema/index.ts"
+    },
+    "./postgres/core": {
+      "types": "./src/postgres/core/index.ts",
+      "import": "./src/postgres/core/index.ts"
+    },
+    "./postgres/delivery": {
+      "types": "./src/postgres/delivery/index.ts",
+      "import": "./src/postgres/delivery/index.ts"
+    },
+    "./postgres/finance": {
+      "types": "./src/postgres/finance/index.ts",
+      "import": "./src/postgres/finance/index.ts"
     }
   },
   "dependencies": {

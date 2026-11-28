@@ -1,0 +1,28 @@
+<V-M-065 MODULE="M-065" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/api/src/domain-http/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/api/src/domain-http/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Task, project, RFC, billing, leave, reporting and client-portal routes return validated DTOs.</scenario-1>
+    <scenario-2 kind="failure">Invalid payloads, stale If-Match and reused idempotency keys return stable typed errors.</scenario-2>
+    <scenario-3 kind="failure">Client-scoped routes never return internal comments, payroll or rate values.</scenario-3>
+    <scenario-4 kind="side-effect">A Kanban transition commits through the domain service and records history.</scenario-4>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[DomainHttpApi][TaskRoutes][BLOCK_COMMIT_TRANSITION]</marker-1>
+    <marker-2>[DomainHttpApi][ClientPortalRoutes][BLOCK_SCOPE_CLIENT]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+    <note-3>PostgreSQL-dependent checks require DATABASE_URL and skip with an explicit message when it is absent; CI supplies a PostgreSQL 16 service.</note-3>
+  </notes>
+</V-M-065>

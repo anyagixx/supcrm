@@ -1,0 +1,21 @@
+# Static host for the built web bundle (M-067).
+# The front Caddy (deploy/Caddyfile) terminates the public connection and proxies here.
+
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	root * /srv
+	encode zstd gzip
+
+	# SPA fallback: deep links are resolved by the M-008/M-066 shell, never by the file server.
+	try_files {path} /index.html
+	file_server
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+}

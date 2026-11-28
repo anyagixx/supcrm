@@ -1,0 +1,54 @@
+<Phase-12 name="Test stand deployment" status="done">
+  <goal>Package and operate the demo stand with a validated configuration, health gates, smoke checks and deterministic reset.</goal>
+  <scope>
+    <in-scope>Only the listed modules, their planned source/test files and controller-owned index updates.</in-scope>
+    <out-of-scope>Other phase modules, unapproved legacy fixes and production data.</out-of-scope>
+  </scope>
+  <assumptions>
+    <assumption-1>The approved requirements, technology stack and parity-first policy remain authoritative.</assumption-1>
+    <assumption-2>Every module has a verification file before implementation begins.</assumption-2>
+    <assumption-3>The stand operationalises approved use cases and adds no business scope.</assumption-3>
+  </assumptions>
+  <dependencies>
+    <dependency-1>Phase-11 exit criteria are met.</dependency-1>
+    <dependency-2>A reachable Docker-capable host and approved stand configuration exist.</dependency-2>
+    <dependency-3>Secrets are supplied as references, never as committed values.</dependency-3>
+  </dependencies>
+
+  <step-1 module="M-067" status="done">
+    <description>Validate stand configuration, plan the compose stack and run smoke checks and reset. Focus: no secrets in artifacts, health gates and deterministic reseed.</description>
+    <acceptance>A validated configuration yields an ordered plan, smoke failures are actionable, and reset reproduces the dataset. Module checks pass.</acceptance>
+    <verification-ref>V-M-067</verification-ref>
+  </step-1>
+
+  <verification-plan>
+    <verification-1>Run each module check from its canonical verification file.</verification-1>
+    <verification-2>Record command digest, evidence and any approved parity exception.</verification-2>
+    <verification-final>Phase exit: strict lint has 0 errors and 0 warnings; index/entity fields agree.</verification-final>
+  </verification-plan>
+
+  <risks>
+    <risk-1>Schema or adapter drift from domain ports is caught by contract tests, not by review alone.</risk-1>
+    <risk-2>PostgreSQL-dependent checks need a database; they skip explicitly without DATABASE_URL so CI stays honest.</risk-2>
+  </risks>
+
+  <evidence>
+    <evidence-1>Compose configuration validation output with no secret values.</evidence-1>
+    <evidence-2>Smoke report and health snapshot from the running stand.</evidence-2>
+  </evidence>
+
+  <acceptance-criteria>
+    <criterion-1>The stand is reachable over HTTP and every smoke check passes.</criterion-1>
+    <criterion-2>A reset reproduces the deterministic dataset and demo credentials.</criterion-2>
+  </acceptance-criteria>
+
+  <rollback>
+    <rollback-1>Compose down and reseed from the last deterministic plan.</rollback-1>
+    <rollback-2>Restore the previous compose/env snapshot and verify health before announcing.</rollback-2>
+  </rollback>
+
+  <observability>
+    <marker-rule>Critical branches emit [Module][function][BLOCK_NAME] with correlation ID and no secrets.</marker-rule>
+    <digest-rule>Smoke failures are compacted to .mygrace/last-failures.md for the agent loop.</digest-rule>
+  </observability>
+</Phase-12>

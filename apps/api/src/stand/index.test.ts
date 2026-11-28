@@ -1,0 +1,671 @@
+// START_MODULE_CONTRACT (PURPOSE, SCOPE, DEPENDS, LINKS)
+// PURPOSE: Verify the M-067 stand logic with injected fakes: configuration validation, ordered plan with health gates,
+//          smoke failure reporting, reset idempotency, secret-free artifacts and marker hygiene.
+// SCOPE: Pure unit tests over apps/api/src/stand/index.ts; no Docker, network, PostgreSQL or filesystem access.
+// DEPENDS: M-067 stand module only.
+// LINKS: docs/modules/M-067.xml; docs/verification/V-M-067.xml.
+// END_MODULE_CONTRACT
+
+import { describe, expect, test } from "bun:test";
+import { createDatabaseFoundation, SYSTEM_CLOCK } from "@sup/data/foundation";
+import {
+  createIdentityAccess,
+  createInMemoryIdentityRepository,
+} from "@sup/domain/identity";
+import { createStandAuthPort, createStandServices } from "./composition";
+import { createStandSql } from "./reference-ports";
+import {
+  DEMO_STAND_LOG_MARKERS,
+  STAND_ERROR_CODES,
+  STAND_SEED_KEY,
+  STAND_SEED_PROFILE,
+  DemoStandError,
+  describeStandConfiguration,
+  isDemoStandError,
+  planStandDeployment,
+  resetStandData,
+  runStandSmoke,
+  validateStandConfiguration,
+  type StandConfiguration,
+  type StandHttpRequest,
+  type StandHttpResponse,
+  type StandRuntime,
+  type StandSmokeAccount,
+} from "./index";
+
+function baseConfiguration(overrides: Partial<StandConfiguration> = {}): StandConfiguration {
+  return {
+    environment: "staging",
+    businessTimeZone: "Europe/Moscow",
+    publicHost: "2.29.123.24",
+    httpPort: 80,
+    httpsPort: 443,
+    tlsMode: "auto",
+    databaseUrlRef: "env:DATABASE_URL",
+    sessionSecretRef: "env:SESSION_SECRET",
+    demoPasswordRef: "env:SUP_DEMO_PASSWORD",
+    images: {
+      api: "ghcr.io/sup/sup-api:0.1.0",
+      web: "ghcr.io/sup/sup-web:0.1.0",
+      postgres: "postgres:16-alpine",
+      caddy: "caddy:2.10-alpine",
+    },
+    volumeName: "sup_pgdata",
+    seedProfile: STAND_SEED_PROFILE,
+    seedKey: STAND_SEED_KEY,
+    migrateOnBoot: true,
+    seedOnBoot: true,
+    backupDirectory: "/var/backups/sup-stand",
+    ...overrides,
+  };
+}
+
+function expectDemoStandError(
+  run: () => unknown,
+  code: (typeof STAND_ERROR_CODES)[keyof typeof STAND_ERROR_CODES],
+  field?: string,
+): DemoStandError {
+  try {
+    run();
+  } catch (error) {
+    expect(isDemoStandError(error)).toBe(true);
+    const typed = error as DemoStandError;
+    expect(typed.code).toBe(code);
+    if (field !== undefined) expect(typed.field).toBe(field);
+    return typed;
+  }
+  throw new Error(`Expected DEMOSTAND error ${code}`);
+}
+
+async function expectAsyncDemoStandError(
+  run: () => Promise<unknown>,
+  code: (typeof STAND_ERROR_CODES)[keyof typeof STAND_ERROR_CODES],
+): Promise<DemoStandError> {
+  try {
+    await run();
+  } catch (error) {
+    expect(isDemoStandError(error)).toBe(true);
+    const typed = error as DemoStandError;
+    expect(typed.code).toBe(code);
+    return typed;
+  }
+  throw new Error(`Expected DEMOSTAND error ${code}`);
+}
+
+function capturingLogger(): { logger: { info: (message: string) => void }; lines: string[] } {
+  const lines: string[] = [];
+  return { logger: { info: (message: string) => lines.push(message) }, lines };
+}
+
+const DEMO_ACCOUNTS: readonly StandSmokeAccount[] = Object.freeze([
+  Object.freeze({
+    role: "manager",
+    kind: "internal" as const,
+    employerId: "11111111-1111-4111-8111-111111111111",
+    login: "demo.manager",
+    password: "sup-stand-2026",
+  }),
+  Object.freeze({
+    role: "client",
+    kind: "client" as const,
+    employerId: "22222222-2222-4222-8222-222222222222",
+    login: "demo.client",
+    password: "sup-stand-2026",
+  }),
+]);
+
+interface RecordedRequest {
+  readonly request: StandHttpRequest;
+}
+
+function ok(body: unknown): StandHttpResponse {
+  return { status: 200, body };
+}
+
+function createFakeProbe(
+  overrides: Partial<Record<string, StandHttpResponse>> = {},
+): {
+  probe: (request: StandHttpRequest) => Promise<StandHttpResponse>;
+  requests: RecordedRequest[];
+} {
+  const requests: RecordedRequest[] = [];
+  const routes: Record<string, StandHttpResponse> = {
+    "GET /healthz": ok({ status: "ok" }),
+    "GET /readyz": ok({ status: "ready" }),
+    "POST /api/v1/session/login": ok({
+      token: "t".repeat(43),
+      csrfToken: "c".repeat(43),
+      expiresAt: "2026-01-01T00:00:00.000Z",
+      actor: { id: "actor" },
+    }),
+    "GET /api/v1/tasks?page=1&pageSize=5": ok({
+      rows: [
+        {
+          id: "33333333-3333-4333-8333-333333333333",
+          version: "2",
+          status: "ПостановкаЗадачи",
+          name: "Демо-задача",
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 5,
+    }),
+    "GET /api/v1/tasks/board?page=1&pageSize=5": ok([]),
+    "GET /api/v1/tasks/kpis?role=manager": ok([]),
+    "GET /api/v1/client/projects": ok([]),
+    "GET /api/v1/reports": ok([{ id: "manager.kanban" }]),
+    "POST /api/v1/reports/query": ok({ rows: [] }),
+    ...overrides,
+  };
+  return {
+    requests,
+    probe: async (request: StandHttpRequest): Promise<StandHttpResponse> => {
+      requests.push({ request });
+      if (request.method === "POST" && request.path.endsWith("/transition")) {
+        return ok({ ok: true });
+      }
+      const route = `${request.method} ${request.path}`;
+      const response = routes[route];
+      if (response === undefined) {
+        return { status: 404, body: { error: { code: "NOT_FOUND" } } };
+      }
+      return response;
+    },
+  };
+}
+
+/** No artifact, report or log line may contain a credential or a connection URL. */
+function expectNoSecrets(serialized: string): void {
+  expect(serialized).not.toMatch(/postgres(?:ql)?:\/\//i);
+  expect(serialized).not.toMatch(/\$argon2(?:id|i|d)?\$/i);
+  expect(serialized).not.toMatch(/sup-stand-\d{4}/i);
+  expect(serialized).not.toContain("password=");
+  expect(serialized).not.toContain("secret=");
+}
+
+describe("M-067 configuration validation", () => {
+  test("accepts the documented stand configuration and returns a redacted digest", () => {
+    const validated = validateStandConfiguration(baseConfiguration());
+    expect(validated.configuration.seedProfile).toBe("large");
+    expect(validated.configuration.seedKey).toBe("sup-stand-v1");
+    expect(validated.digest).toMatch(/^[a-f0-9]{64}$/);
+    expect(validated.warnings).toEqual([]);
+    expect(Object.isFrozen(validated.configuration)).toBe(true);
+  });
+
+  test("rejects a raw database URL instead of an environment reference", () => {
+    expectDemoStandError(
+      () =>
+        validateStandConfiguration(
+          baseConfiguration({ databaseUrlRef: "postgres://sup:pw@db:5432/sup" }),
+        ),
+      STAND_ERROR_CODES.invalidInput,
+      "databaseUrlRef",
+    );
+  });
+
+  test("rejects an embedded demo password even inside an image tag", () => {
+    expectDemoStandError(
+      () =>
+        validateStandConfiguration(
+          baseConfiguration({
+            images: {
+              api: "ghcr.io/sup/sup-api:sup-stand-2026",
+              web: "ghcr.io/sup/sup-web:0.1.0",
+              postgres: "postgres:16-alpine",
+              caddy: "caddy:2.10-alpine",
+            },
+          }),
+        ),
+      STAND_ERROR_CODES.invalidInput,
+      "images.api",
+    );
+  });
+
+  test("rejects a non-16 PostgreSQL major version as a precondition failure", () => {
+    expectDemoStandError(
+      () =>
+        validateStandConfiguration(
+          baseConfiguration({
+            images: {
+              api: "ghcr.io/sup/sup-api:0.1.0",
+              web: "ghcr.io/sup/sup-web:0.1.0",
+              postgres: "postgres:15-alpine",
+              caddy: "caddy:2.10-alpine",
+            },
+          }),
+        ),
+      STAND_ERROR_CODES.preconditionFailed,
+      "images.postgres",
+    );
+  });
+
+  test("rejects seeding without migrating, TLS without a port and unsafe backups", () => {
+    expectDemoStandError(
+      () => validateStandConfiguration(baseConfiguration({ seedOnBoot: true, migrateOnBoot: false })),
+      STAND_ERROR_CODES.invalidInput,
+      "seedOnBoot",
+    );
+    expectDemoStandError(
+      () => validateStandConfiguration(baseConfiguration({ tlsMode: "auto", httpsPort: null })),
+      STAND_ERROR_CODES.invalidInput,
+      "httpsPort",
+    );
+    expectDemoStandError(
+      () => validateStandConfiguration(baseConfiguration({ backupDirectory: "/" })),
+      STAND_ERROR_CODES.invalidInput,
+      "backupDirectory",
+    );
+    expectDemoStandError(
+      () => validateStandConfiguration(baseConfiguration({ publicHost: "https://2.29.123.24" })),
+      STAND_ERROR_CODES.invalidInput,
+      "publicHost",
+    );
+    expectDemoStandError(
+      () => validateStandConfiguration(baseConfiguration({ volumeName: "Sup Volume" })),
+      STAND_ERROR_CODES.invalidInput,
+      "volumeName",
+    );
+  });
+
+  test("the redacted configuration description carries references only", () => {
+    const description = describeStandConfiguration(baseConfiguration());
+    const serialized = JSON.stringify(description);
+    expect(description["databaseUrlRef"]).toBe("env:DATABASE_URL");
+    expect(description["demoPasswordRef"]).toBe("env:SUP_DEMO_PASSWORD");
+    expectNoSecrets(serialized);
+  });
+});
+
+describe("M-067 deployment plan", () => {
+  test("plans the ordered postgres/migrate/seed/api/web/caddy chain with health gates", async () => {
+    const { logger, lines } = capturingLogger();
+    const plan = await planStandDeployment(baseConfiguration(), {}, { logger });
+    expect(plan.serviceOrder).toEqual(["postgres", "migrate", "seed", "api", "web", "caddy"]);
+    expect(plan.steps).toHaveLength(6);
+    for (const step of plan.steps) {
+      expect(step.healthGate.timeoutSeconds).toBeGreaterThan(0);
+      expect(step.healthGate.remediation.length).toBeGreaterThan(0);
+    }
+    const postgres = plan.steps[0];
+    const migrate = plan.steps[1];
+    const seed = plan.steps[2];
+    const api = plan.steps[3];
+    const caddy = plan.steps[5];
+    expect(postgres?.healthGate.kind).toBe("postgres-ready");
+    expect(postgres?.volumes[0]).toBe("sup_pgdata:/var/lib/postgresql/data");
+    expect(migrate?.kind).toBe("one-shot");
+    expect(migrate?.dependsOn).toEqual(["postgres"]);
+    expect(seed?.dependsOn).toEqual(["migrate"]);
+    expect(api?.healthGate.path).toBe("/readyz");
+    expect(api?.dependsOn).toEqual(["seed"]);
+    expect(caddy?.dependsOn).toEqual(["api", "web"]);
+    expect(plan.ports).toEqual([80, 443]);
+    expect(Object.isFrozen(plan)).toBe(true);
+    expect(lines).toContain(
+      `${DEMO_STAND_LOG_MARKERS.validateConfiguration} validating stand configuration`,
+    );
+    expectNoSecrets(JSON.stringify(plan));
+    expectNoSecrets(lines.join("\n"));
+  });
+
+  test("is deterministic for the same configuration and clock", async () => {
+    const now = () => new Date("2026-01-01T00:00:00.000Z");
+    const first = await planStandDeployment(baseConfiguration(), { now });
+    const second = await planStandDeployment(baseConfiguration(), { now });
+    expect(second.id).toBe(first.id);
+    expect(second.configurationDigest).toBe(first.configurationDigest);
+    expect(second.generatedAt).toBe("2026-01-01T00:00:00.000Z");
+  });
+
+  test("aborts before deployment when an image is missing", async () => {
+    let probed = 0;
+    const runtime: StandRuntime = {
+      imageExists: async (image: string) => {
+        probed += 1;
+        return image !== "ghcr.io/sup/sup-web:0.1.0";
+      },
+    };
+    const error = await expectAsyncDemoStandError(
+      () => planStandDeployment(baseConfiguration(), runtime),
+      STAND_ERROR_CODES.preconditionFailed,
+    );
+    expect(error.field).toBe("images");
+    expect(error.details[0]).toBe("ghcr.io/sup/sup-web:0.1.0");
+    expect(probed).toBe(3);
+  });
+
+  test("aborts before deployment when a published port is busy", async () => {
+    const runtime: StandRuntime = { portAvailable: async (port: number) => port !== 443 };
+    const error = await expectAsyncDemoStandError(
+      () => planStandDeployment(baseConfiguration(), runtime),
+      STAND_ERROR_CODES.preconditionFailed,
+    );
+    expect(error.field).toBe("ports");
+    expect(error.details).toEqual(["443"]);
+  });
+
+  test("publishes the configured port in the public URL for non-default ports", async () => {
+    const plan = await planStandDeployment(
+      baseConfiguration({ tlsMode: "http", httpsPort: null, httpPort: 8080 }),
+      {},
+    );
+    expect(plan.publicUrl).toBe("http://2.29.123.24:8080");
+    expect(plan.ports).toEqual([8080]);
+    const smokeTarget = await runStandSmoke({
+      configuration: baseConfiguration({ tlsMode: "http", httpsPort: null, httpPort: 8080 }),
+      runtime: { probe: createFakeProbe().probe },
+      accounts: DEMO_ACCOUNTS,
+    });
+    expect(smokeTarget.publicUrl).toBe("http://2.29.123.24:8080");
+  });
+
+  test("rejects an invalid configuration before probing images", async () => {
+    let probed = false;
+    const runtime: StandRuntime = {
+      imageExists: async () => {
+        probed = true;
+        return true;
+      },
+    };
+    await expectAsyncDemoStandError(
+      () => planStandDeployment(baseConfiguration({ environment: "nope" as never }), runtime),
+      STAND_ERROR_CODES.invalidInput,
+    );
+    expect(probed).toBe(false);
+  });
+});
+
+describe("M-067 smoke checks", () => {
+  test("passes the full role-based walkthrough and logs the required marker", async () => {
+    const { logger, lines } = capturingLogger();
+    const fake = createFakeProbe();
+    const report = await runStandSmoke({
+      configuration: baseConfiguration(),
+      runtime: { probe: fake.probe },
+      accounts: DEMO_ACCOUNTS,
+      logger,
+    });
+    expect(report.ok).toBe(true);
+    expect(report.failures).toHaveLength(0);
+    const ids = report.checks.map((check) => check.id);
+    expect(ids).toEqual([
+      "healthz",
+      "readyz",
+      "login:manager",
+      "login:client",
+      "tasks.list",
+      "tasks.board",
+      "tasks.kpis",
+      "tasks.transition",
+      "client.projects",
+      "reports.list",
+      "reports.query",
+    ]);
+    expect(lines.some((line) => line.startsWith(DEMO_STAND_LOG_MARKERS.runSmoke))).toBe(true);
+    expectNoSecrets(JSON.stringify(report));
+    expectNoSecrets(lines.join("\n"));
+
+    const transition = fake.requests.find((entry) => entry.request.path.endsWith("/transition"));
+    expect(transition?.request.headers["if-match"]).toBe('"2"');
+    expect(transition?.request.headers["x-csrf-token"]).toBe("c".repeat(43));
+    expect(transition?.request.headers["idempotency-key"]).toContain("smoke");
+    const login = fake.requests.find((entry) => entry.request.path === "/api/v1/session/login");
+    expect((login?.request.body as { password: string }).password).toBe("sup-stand-2026");
+  });
+
+  test("reports every failing check with remediation and throws DEMOSTAND_SMOKE_FAILED", async () => {
+    const fake = createFakeProbe({
+      "GET /readyz": { status: 503, body: { error: { code: "APIREALTIME_NOT_READY" } } },
+      "POST /api/v1/session/login": { status: 401, body: { error: { code: "X" } } },
+    });
+    try {
+      await runStandSmoke({
+        configuration: baseConfiguration(),
+        runtime: { probe: fake.probe },
+        accounts: DEMO_ACCOUNTS,
+      });
+      throw new Error("Expected a smoke failure");
+    } catch (error) {
+      expect(isDemoStandError(error)).toBe(true);
+      const typed = error as DemoStandError;
+      expect(typed.code).toBe(STAND_ERROR_CODES.smokeFailed);
+      expect(typed.details).toContain("readyz:503");
+      expect(typed.details).toContain("login:manager:401");
+      const healthz = typed.report?.checks.find((check) => check.id === "healthz");
+      expect(healthz?.status).toBe("pass");
+      expect(typed.report?.ok).toBe(false);
+      expect(typed.report?.failures.every((check) => check.remediation !== null)).toBe(true);
+    }
+  });
+
+  test("a missing probe or missing accounts is a precondition failure", async () => {
+    await expectAsyncDemoStandError(
+      () =>
+        runStandSmoke({
+          configuration: baseConfiguration(),
+          runtime: {},
+          accounts: DEMO_ACCOUNTS,
+        }),
+      STAND_ERROR_CODES.preconditionFailed,
+    );
+    await expectAsyncDemoStandError(
+      () =>
+        runStandSmoke({
+          configuration: baseConfiguration(),
+          runtime: { probe: createFakeProbe().probe },
+          accounts: [],
+        }),
+      STAND_ERROR_CODES.preconditionFailed,
+    );
+  });
+});
+
+describe("M-067 reset", () => {
+  function createResetRuntime(options: {
+    readonly seedError?: boolean;
+    readonly verifyFailures?: number;
+  } = {}): {
+    runtime: StandRuntime;
+    calls: string[];
+  } {
+    const calls: string[] = [];
+    return {
+      calls,
+      runtime: {
+        reset: {
+          dropSchema: async () => {
+            calls.push("dropSchema");
+          },
+          migrate: async () => {
+            calls.push("migrate");
+            return { applied: 16, skipped: 0 };
+          },
+          seed: async () => {
+            calls.push("seed");
+            if (options.seedError === true) throw new Error("seed refused");
+            return { inserted: 76_179, updated: 0, skipped: 0 };
+          },
+          verify: async () => {
+            calls.push("verify");
+            const failures = options.verifyFailures ?? 0;
+            return { ok: failures === 0, failures };
+          },
+        },
+      },
+    };
+  }
+
+  test("resets deterministically and is idempotent across runs", async () => {
+    const first = createResetRuntime();
+    const reportA = await resetStandData({
+      configuration: baseConfiguration(),
+      runtime: first.runtime,
+    });
+    const second = createResetRuntime();
+    const reportB = await resetStandData({
+      configuration: baseConfiguration(),
+      runtime: second.runtime,
+    });
+    expect(reportA.ok).toBe(true);
+    expect(reportA.verified).toBe(true);
+    expect(reportA.resetId).toBe(reportB.resetId);
+    expect(reportA.totals).toEqual(reportB.totals);
+    expect(reportA.steps.map((step) => step.id)).toEqual([
+      "drop-schema",
+      "migrate",
+      "seed",
+      "verify",
+    ]);
+    expect(first.calls).toEqual(["dropSchema", "migrate", "seed", "verify"]);
+    expect(second.calls).toEqual(["dropSchema", "migrate", "seed", "verify"]);
+  });
+
+  test("refuses production and a missing reset port", async () => {
+    const { runtime } = createResetRuntime();
+    await expectAsyncDemoStandError(
+      () =>
+        resetStandData({
+          configuration: baseConfiguration({ environment: "production" }),
+          runtime,
+        }),
+      STAND_ERROR_CODES.preconditionFailed,
+    );
+    await expectAsyncDemoStandError(
+      () => resetStandData({ configuration: baseConfiguration(), runtime: {} }),
+      STAND_ERROR_CODES.preconditionFailed,
+    );
+  });
+
+  test("a failed seed is reported and never verified", async () => {
+    const { runtime, calls } = createResetRuntime({ seedError: true });
+    const error = await expectAsyncDemoStandError(
+      () => resetStandData({ configuration: baseConfiguration(), runtime }),
+      STAND_ERROR_CODES.preconditionFailed,
+    );
+    expect(error.field).toBe("reset.seed");
+    expect(calls).toEqual(["dropSchema", "migrate", "seed"]);
+  });
+
+  test("a failed verification surfaces the failing step and never reports ok", async () => {
+    const { runtime } = createResetRuntime({ verifyFailures: 3 });
+    const error = await expectAsyncDemoStandError(
+      () => resetStandData({ configuration: baseConfiguration(), runtime }),
+      STAND_ERROR_CODES.preconditionFailed,
+    );
+    expect(error.field).toBe("reset.verify");
+    expect(error.details).toEqual(["verify:3"]);
+  });
+
+  test("verification can be skipped explicitly and is reported as skipped", async () => {
+    const { runtime, calls } = createResetRuntime();
+    const report = await resetStandData({
+      configuration: baseConfiguration(),
+      runtime,
+      verify: false,
+    });
+    expect(report.steps.at(-1)).toEqual({
+      id: "verify",
+      status: "skipped",
+      detail: "verification disabled by the caller",
+    });
+    expect(calls).not.toContain("verify");
+    expect(report.ok).toBe(false);
+    expectNoSecrets(JSON.stringify(report));
+  });
+});
+
+describe("M-067 marker hygiene", () => {
+  test("the required verification markers are exact literals", () => {
+    expect(DEMO_STAND_LOG_MARKERS.validateConfiguration).toBe(
+      "[DemoStandDeployment][StandPlanner][BLOCK_VALIDATE_CONFIGURATION]",
+    );
+    expect(DEMO_STAND_LOG_MARKERS.runSmoke).toBe(
+      "[DemoStandDeployment][StandSmoke][BLOCK_RUN_SMOKE]",
+    );
+    for (const marker of Object.values(DEMO_STAND_LOG_MARKERS)) {
+      expect(marker).toMatch(/^\[DemoStandDeployment\]\[[A-Za-z]+\]\[BLOCK_[A-Z_]+\]$/);
+    }
+  });
+
+  test("validation markers are emitted once per validation without payload data", () => {
+    const { logger, lines } = capturingLogger();
+    validateStandConfiguration(baseConfiguration(), { logger });
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.startsWith(DEMO_STAND_LOG_MARKERS.validateConfiguration)).toBe(true);
+      expectNoSecrets(line);
+    }
+  });
+});
+
+/**
+ * Offline wiring check: the composition root must build every M-065 service from the M-061/062/063 factories without
+ * opening a connection, and the auth port must fail closed on an unknown session. No Docker, no network, no PostgreSQL.
+ */
+describe("M-067 composition wiring (offline)", () => {
+  function fakePgClient(): {
+    connect: () => Promise<{
+      query: () => Promise<{ rows: never[]; rowCount: number }>;
+      commit: () => Promise<void>;
+      rollback: () => Promise<void>;
+      close: () => Promise<void>;
+    }>;
+  } {
+    return {
+      connect: async () => ({
+        query: async () => ({ rows: [] as never[], rowCount: 0 }),
+        commit: async () => undefined,
+        rollback: async () => undefined,
+        close: async () => undefined,
+      }),
+    };
+  }
+
+  test("builds all eleven domain services and rejects unknown sessions", async () => {
+    const client = fakePgClient();
+    const tenantId = "11111111-1111-4111-8111-111111111111";
+    const foundation = createDatabaseFoundation({
+      client: client as never,
+      clock: SYSTEM_CLOCK,
+    });
+    const composition = createStandServices({
+      pgClient: client as never,
+      foundation,
+      tenantId,
+      clock: SYSTEM_CLOCK,
+    });
+    expect(Object.keys(composition.services)).toEqual([
+      "tasks",
+      "projects",
+      "rfcs",
+      "problems",
+      "releases",
+      "timeTracking",
+      "leave",
+      "billing",
+      "finance",
+      "reporting",
+      "admin",
+    ]);
+    expect(typeof composition.services.tasks.tasks.listTasks).toBe("function");
+    expect(typeof composition.services.reporting.queries.execute).toBe("function");
+    expect(typeof composition.services.admin.users.listUsers).toBe("function");
+
+    const repository = createInMemoryIdentityRepository();
+    const identityAccess = createIdentityAccess({ repository, clock: SYSTEM_CLOCK });
+    const auth = createStandAuthPort({
+      identityAccess,
+      identityRepository: repository,
+      sql: createStandSql(client as never, tenantId),
+      tenantId,
+    });
+    await expect(auth.authenticate("a".repeat(43), "")).rejects.toMatchObject({
+      code: "DOMAINHTTP_UNAUTHENTICATED",
+    });
+    await expect(auth.authenticateMutation("short", "")).rejects.toMatchObject({
+      code: "DOMAINHTTP_UNAUTHENTICATED",
+    });
+  });
+});

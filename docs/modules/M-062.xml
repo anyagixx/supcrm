@@ -1,0 +1,46 @@
+<M-062 NAME="PostgresRepositoriesDelivery" TYPE="DATA_LAYER" STATUS="done">
+  <purpose>Implement PostgreSQL adapters for project, RFC, task, problem, release, time, attendance, leave and ledger ports.</purpose>
+  <path>packages/data/src/postgres/delivery/index.ts</path>
+  <source-path>packages/data/src/postgres/delivery/index.ts</source-path>
+  <test-path>packages/data/src/postgres/delivery/index.test.ts</test-path>
+  <depends>M-002,M-020,M-021,M-022,M-024,M-025,M-026,M-027,M-028,M-030,M-060</depends>
+  <verification-ref>V-M-062</verification-ref>
+
+  <annotations>
+    <symbol-createProjectRfcTaskRepositories PURPOSE="Bind project, RFC and task ports including history and call links." />
+    <symbol-createWorkforceTimeRepositories PURPOSE="Bind time-entry, schedule, attendance and leave ports." />
+    <symbol-createPostgresLedgerStore PURPOSE="Bind the M-030 recorder-subordinate ledger store and balance queries." />
+  </annotations>
+
+  <contract>
+    <purpose>Implement PostgreSQL adapters for project, RFC, task, problem, release, time, attendance, leave and ledger ports.</purpose>
+    <inputs>
+      <param name="client" type="PgClient" description="Transaction-bound PostgreSQL client supplied by the composition root." />
+      <param name="options" type="DeliveryRepositoryOptions" description="Clock, id generator and logger." />
+    </inputs>
+    <outputs>
+      <param name="repositories" type="DeliveryRepositories" description="Port-compatible repositories preserving lifecycle dates, history and versions." />
+    </outputs>
+    <errors>
+      <error code="POSTGRESDELIVERY_INVALID_INPUT" description="Malformed identifiers or values rejected before execution." />
+      <error code="POSTGRESDELIVERY_POLICY_VIOLATION" description="Tenant, client or participant scope violation." />
+      <error code="POSTGRESDELIVERY_NOT_FOUND" description="Aggregate absent within the caller scope." />
+      <error code="POSTGRESDELIVERY_VERSION_CONFLICT" description="Optimistic version mismatch." />
+      <error code="POSTGRESDELIVERY_TRANSACTION_FAILED" description="Ledger or aggregate write failed and the transaction rolled back." />
+    </errors>
+    <invariants>
+      <invariant-1>Posting and unposting move recorder movements and aggregate rows atomically inside the caller transaction.</invariant-1>
+      <invariant-2>History snapshots and versions are written exactly once per successful command.</invariant-2>
+      <invariant-3>Task client changes re-point linked work entries in the same unit of work.</invariant-3>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-0>Implementation evidence: 40 Bun tests, all green against a live PostgreSQL 16 database (task lifecycle, history, ledger replace/reversal, client-change propagation and leave movements exercised).</note-0>
+    <note-00>Deferred ports are reported with reasons: workload snapshots, attendance history and leave notifications need additional tables; transaction managers stay with the composition root.</note-00>
+    <note-1>Ledger dimensions and resources keep the dump-derived scales validated by M-030.</note-1>
+    <note-2>Service colours and status enumerations remain owned by M-014; adapters store canonical identifiers.</note-2>
+    <note-3>Integration tests run against PostgreSQL in CI and skip explicitly when DATABASE_URL is absent.</note-3>
+  </notes>
+
+</M-062>
