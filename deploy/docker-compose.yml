@@ -3,7 +3,10 @@
 # Start:   cp deploy/.env.example deploy/.env && edit the placeholders
 #          docker compose -f deploy/docker-compose.yml up -d --build
 # Health:  docker compose -f deploy/docker-compose.yml ps
+# Seed:    docker compose -f deploy/docker-compose.yml run --rm seed    (first boot or explicit reset)
 # Reset:   docker compose -f deploy/docker-compose.yml run --rm seed
+# Note:    the seed runs as a manual one-shot; the API depends only on migrations so routine redeploys
+#          never reseed and never fight data changed by demos.
 #
 # Only environment *references* are used here; no secret value lives in this file.
 
@@ -82,7 +85,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      seed:
+      migrate:
         condition: service_completed_successfully
     healthcheck:
       test:

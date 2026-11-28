@@ -180,34 +180,48 @@ if [[ -n "${MANAGER_TOKEN}" ]]; then
   # Pick a transitionable task from a fresh list response.
   request GET "/api/v1/tasks?page=1&pageSize=25" "" "${MANAGER_TOKEN}"
   if expect_status "refresh task list for transition" 200; then
-    TASK_FIELDS="$(python3 - "${BODY}" <<'PY'
+    CANDIDATES="$(python3 - "${BODY}" <<'PY'
 import json, sys
+NEXT = {
+    "Черновик": "ПостановкаЗадачи",
+    "ТребуютсяУточнения": "ПостановкаЗадачи",
+    "ПостановкаЗадачи": "ВРаботе",
+    "ВРаботе": "Тестирование",
+    "Тестирование": "Проверена",
+    "Проверена": "УКлиента",
+    "УКлиента": "ОдобреннаНаТесте",
+    "ОдобреннаНаТесте": "Сделано",
+    "Выполняется": "Тестирование",
+}
+# Low-risk transitions first: placement statuses are not blocked by project/RFC financial gates.
+ORDER = ["Черновик", "ТребуютсяУточнения", "ПостановкаЗадачи", "Выполняется"]
 with open(sys.argv[1], "r", encoding="utf-8") as handle:
     page = json.load(handle)
 rows = page.get("rows", page if isinstance(page, list) else [])
+rows = sorted(rows, key=lambda row: ORDER.index(row.get("status", "")) if row.get("status") in ORDER else len(ORDER))
 for row in rows:
-    status = row.get("status", "")
-    if status in ("Сделано", "Закрыто", "Аннулирована"):
+    target = NEXT.get(row.get("status", ""))
+    if target is None or not row.get("id"):
         continue
-    target = "ВРаботе" if status == "ПостановкаЗадачи" else "ПостановкаЗадачи"
     print(row.get("id", ""), row.get("version", ""), target)
-    break
 PY
 )"
-    TASK_ID="${TASK_FIELDS%% *}"
-    rest="${TASK_FIELDS#* }"
-    TASK_VERSION="${rest%% *}"
-    TARGET_STATUS="${rest#* }"
-    if [[ -z "${TASK_ID}" || -z "${TASK_VERSION}" || -z "${TARGET_STATUS}" ]]; then
-      fail "transition one task: no transitionable task in the first page (reseed the stand)"
+    TRANSITION_OK=0
+    ATTEMPT=0
+    while read -r TASK_ID TASK_VERSION TARGET_STATUS; do
+      [[ -z "${TASK_ID:-}" ]] && continue
+      ATTEMPT=$((ATTEMPT + 1))
+      TRANSITION_BODY="$(python3 -c 'import json,sys; print(json.dumps({"status": sys.argv[1]}))' "${TARGET_STATUS}")"
+      request POST "/api/v1/tasks/${TASK_ID}/transition" "${TRANSITION_BODY}" "${MANAGER_TOKEN}" "${MANAGER_CSRF}" "smoke-transition-${ATTEMPT}-0001" "${TASK_VERSION}"
+      if [[ "${HTTP_STATUS}" == "200" ]]; then
+        TRANSITION_OK=1
+        break
+      fi
+    done <<< "${CANDIDATES}"
+    if [[ "${TRANSITION_OK}" -eq 1 ]]; then
+      pass "transition one task"
     else
-      TRANSITION_BODY="$(python3 - "${TARGET_STATUS}" <<'PY'
-import json, sys
-print(json.dumps({"status": sys.argv[1]}))
-PY
-)"
-      request POST "/api/v1/tasks/${TASK_ID}/transition" "${TRANSITION_BODY}" "${MANAGER_TOKEN}" "${MANAGER_CSRF}" "smoke-transition-0001" "${TASK_VERSION}"
-      expect_status "transition one task" 200 || true
+      fail "transition one task: no candidate task accepted the transition"
     fi
   fi
 

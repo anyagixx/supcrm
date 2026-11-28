@@ -205,3 +205,19 @@ compiled into the bundle.
 | login returns 403 on mutations | CSRF token missing/expired — sign in again (the UI rotates on 401) |
 | 502 from Caddy | `docker compose ps`; Caddy waits for `api`/`web` health |
 | port 80/443 busy | stop the conflicting service or change `SUP_HTTP_PORT`/`SUP_HTTPS_PORT` |
+
+
+### Seed semantics on redeploy
+
+`migrate` and `seed` are one-shot services. The API waits only for migrations, so
+routine redeploys (`docker compose ... up -d --force-rebuild api`) never re-run the
+seed and never fight data changed by a demo run. Seed explicitly when you want the
+documented dataset back:
+
+```sh
+docker compose -f deploy/docker-compose.yml run --rm seed
+```
+
+The seed is deterministic and idempotent for an untouched dataset; if demo use has
+changed seeded rows, reset the volume (`docker compose ... down -v`) and bring the
+stack up again.
