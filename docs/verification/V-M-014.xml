@@ -1,0 +1,27 @@
+<V-M-014 MODULE="M-014" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/reference-data/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/reference-data/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">All 38 enums and 174 source values round-trip with stable identifiers, Russian labels and source UUIDs in declaration order.</scenario-1>
+    <scenario-2 kind="failure">A status identifier absent from its own dictionary, or an unknown enum/value/UUID/preset, is rejected with a typed error.</scenario-2>
+    <scenario-3 kind="side-effect">A custom property value is isolated by owner kind, owner id and definition, and stale presets disappear from list and resolve.</scenario-3>
+    <scenario-4 kind="failure">Hierarchy cycles, frozen-list mutation and foreign value identifiers fail closed.</scenario-4>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ReferenceData][EnumCatalog][BLOCK_VALIDATE_ENUM]</marker-1>
+    <marker-2>[ReferenceData][PredefinedValueRegistry][BLOCK_RESOLVE_VALUE]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-014>

@@ -1,0 +1,66 @@
+<Phase-9 name="Parity hardening and cutover" status="done">
+  <goal>Prove metadata, behavioral, report, security and migration parity, then execute a reversible production cutover.</goal>
+  <scope>
+    <in-scope>Only the listed modules, their planned source/test files and controller-owned index updates.</in-scope>
+    <out-of-scope>Other phase modules, unapproved legacy fixes, production data and external secret values.</out-of-scope>
+  </scope>
+  <assumptions>
+    <assumption-1>The approved requirements, technology stack and parity-first policy remain authoritative.</assumption-1>
+    <assumption-2>Every module has a verification file before implementation begins.</assumption-2>
+    <assumption-3>Configuration metadata is evidence of structure, not proof of runtime data or permissions.</assumption-3>
+  </assumptions>
+  <dependencies>
+    <dependency-1>All prior phases pass their exit criteria.</dependency-1>
+    <dependency-2>Representative 1C data export, golden scenarios and stakeholder walkthroughs are available.</dependency-2>
+    <dependency-3>Phase-8 exit criteria and evidence are complete.</dependency-3>
+  </dependencies>
+
+  <step-1 module="M-056" status="done">
+    <description>Run metadata coverage, golden 1C scenarios, report comparisons, security tests and migration reconciliation. Focus: Require 621/621 metadata coverage and explicit approved exclusions. Compare active business rules and known anomalies against representative 1C scenarios.</description>
+    <acceptance>The parity suite passes every approved golden scenario with no unexplained difference. A deliberate cross-tenant or secret-leak regression fails the security suite. Module checks pass.</acceptance>
+    <verification-ref>V-M-056</verification-ref>
+  </step-1>
+  <step-2 module="M-057" status="done">
+    <description>Package, deploy, migrate, smoke-test, monitor and roll back the SUP web replacement safely. Focus: Require reviewed environment configuration, current backups and a completed parity gate. Use a write freeze or controlled delta import for final cutover.</description>
+    <acceptance>A staging cutover completes with all smoke checks and reconciliation totals passing. A failed health check triggers the documented rollback without data divergence. Module checks pass.</acceptance>
+    <verification-ref>V-M-057</verification-ref>
+  </step-2>
+
+  <verification-plan>
+    <verification-1>Run each module check from its canonical verification file.</verification-1>
+    <verification-2>Record command digest, evidence and any approved parity exception.</verification-2>
+    <verification-final>Phase exit: strict lint has 0 errors and 0 warnings; index/entity fields agree.</verification-final>
+  </verification-plan>
+
+  <risks>
+    <risk-1>Configuration-only evidence is treated as proof of runtime behavior.</risk-1>
+    <risk-2>Cutover proceeds without a verified data checkpoint and rollback rehearsal.</risk-2>
+  </risks>
+
+  <observability>
+    <marker-rule>Critical branches emit [Module][function][BLOCK_NAME] with correlation ID and no secrets.</marker-rule>
+    <digest-rule>Failures are compacted to .mygrace/last-failures.md for the agent loop.</digest-rule>
+  </observability>
+
+  <evidence>
+    <evidence-1>Module test output plus database/API/UI evidence appropriate to the phase.</evidence-1>
+    <evidence-2>Metadata crosswalk delta and updated graph/verification indexes.</evidence-2>
+  </evidence>
+
+  <exit-criteria>
+    <criterion-1>All listed module checks pass, including failure and side-effect scenarios.</criterion-1>
+    <criterion-2>No unapproved behavior fix, secret value or out-of-scope source change is present.</criterion-2>
+    <criterion-3>Cross-module integration and authorization checks pass for touched surfaces.</criterion-3>
+    <criterion-4>Strict lint, status and next advice are reviewed before phase completion.</criterion-4>
+  </exit-criteria>
+
+  <rollback>
+    <rollback-1>Revert phase source changes and restore the previous database migration checkpoint.</rollback-1>
+    <rollback-2>Re-run lint and touched integration checks to confirm index and state consistency.</rollback-2>
+  </rollback>
+
+  <notes>
+    <note-1>Do not read other phase contracts in bulk; use graph-index and the current module only.</note-1>
+    <note-2>Controller owns indexes; workers edit only their assigned source/test scope.</note-2>
+  </notes>
+</Phase-9>

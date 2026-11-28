@@ -1,0 +1,28 @@
+{
+  "name": "@sup/data",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./foundation": {
+      "types": "./src/foundation/index.ts",
+      "import": "./src/foundation/index.ts"
+    },
+    "./clients": {
+      "types": "./src/clients/index.ts",
+      "import": "./src/clients/index.ts"
+    },
+    "./ledger": {
+      "types": "./src/ledger/index.ts",
+      "import": "./src/ledger/index.ts"
+    }
+  },
+  "dependencies": {
+    "@sup/runtime": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
+  }
+}

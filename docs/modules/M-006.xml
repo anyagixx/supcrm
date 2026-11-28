@@ -1,0 +1,67 @@
+<M-006 NAME="MigrationPipeline" TYPE="INTEGRATION" STATUS="done">
+  <purpose>Stage, transform, import, reconcile and roll back SUP business data without depending on proprietary 1C database tables.</purpose>
+  <path>packages/migration/src/pipeline/index.ts</path>
+  <source-path>packages/migration/src/pipeline/index.ts</source-path>
+  <test-path>packages/migration/src/pipeline/index.test.ts</test-path>
+  <depends>M-002,M-005,M-010,M-011,M-012,M-013,M-014</depends>
+  <verification-ref>V-M-006</verification-ref>
+
+  <annotations>
+    <symbol-createImportOrchestrator PURPOSE="Gate the source descriptor, stage, transform, import, reconcile and roll back one batch." />
+    <symbol-deriveBatchId PURPOSE="Derive a deterministic batch id from the descriptor checksum and stage-plan hash." />
+    <symbol-serializeReconciliationReport PURPOSE="Serialize the reconciliation report canonically for byte-identical replay comparison." />
+    <symbol-rollbackImport PURPOSE="Restore the pre-batch checkpoint or refuse unknown/already-rolled-back batches." />
+    <symbol-stageAttachmentReferences PURPOSE="Account for attachment references only; byte storage is deferred to the object-storage phase." />
+  </annotations>
+
+  <contract>
+    <purpose>Stage, transform, import, reconcile and roll back SUP business data without depending on proprietary 1C database tables.</purpose>
+    <inputs>
+      <param name="sourceDescriptor" type="MigrationSourceDescriptor" description="Explicit .dt backup or full export with manifest path/checksum and complete entity inventory; the configuration dump is refused." />
+      <param name="actor" type="MigrationActor" description="Administrator actor with canonical user:manage; ad-hoc permissions are rejected." />
+      <param name="batchCommand" type="ImportBatchCommand|RollbackCommand" description="Batch options plus an explicit allowCommittedRollback flag for committed rollback." />
+    </inputs>
+    <outputs>
+      <param name="importResult" type="ImportResult" description="Per-entity imported/skipped counts plus the source-reference map to target ids." />
+      <param name="report" type="ReconciliationReport" description="Staged/imported/skipped/failed counts, checksums, unresolved references, exact integer totals and a canonical digest." />
+      <param name="rollback" type="RollbackResult" description="Restored entity counts or a typed refusal reason." />
+    </outputs>
+    <errors>
+      <error code="MIGRATIONPIPELINE_INVALID_INPUT" description="Malformed command, stage plan or target payload." />
+      <error code="MIGRATIONPIPELINE_POLICY_VIOLATION" description="Non-administrator actor or non-canonical permission." />
+      <error code="MIGRATIONPIPELINE_SOURCE_REJECTED" description="Configuration dump, unsupported kind, missing manifest, checksum mismatch, truncated counts or inline secret material." />
+      <error code="MIGRATIONPIPELINE_BROKEN_SOURCE_REFERENCE" description="Unresolved source reference with entity, field and source reference diagnostics; no partial rows remain." />
+      <error code="MIGRATIONPIPELINE_BATCH_UNKNOWN" description="Unknown batch identifier." />
+      <error code="MIGRATIONPIPELINE_BATCH_ALREADY_ROLLED_BACK" description="Batch was already rolled back." />
+      <error code="MIGRATIONPIPELINE_COMMITTED_ROLLBACK_REFUSED" description="Committed rollback was not explicitly allowed." />
+      <error code="MIGRATIONPIPELINE_SOURCE_ENTITY_CHECKSUM_MISMATCH" description="Per-entity inventory checksum does not match staged source content." />
+      <error code="MIGRATIONPIPELINE_ROLLBACK_LATER_BATCH_EXISTS" description="A later committed batch exists, so this rollback would erase newer data." />
+      <error code="MIGRATIONPIPELINE_ROLLBACK_VERIFICATION_FAILED" description="Restored counts or surviving batch rows fail post-restore verification." />
+      <error code="MIGRATIONPIPELINE_UNRESOLVED_REFERENCES_PRESENT" description="Reconciliation found unresolved references and refuses to commit." />
+      <error code="MIGRATIONPIPELINE_FORWARD_SLOT_INACTIVE" description="A forward stage targets a module that is not yet available." />
+    </errors>
+    <invariants>
+      <invariant-1>The configuration dump is never accepted as business data; only an explicit .dt backup or complete export may be imported.</invariant-1>
+      <invariant-2>Import order follows dependencies and every record keeps a source-reference mapping to its target id.</invariant-2>
+      <invariant-3>Batch identifiers are deterministic, so replaying the same source creates no duplicates and yields a byte-identical reconciliation report.</invariant-3>
+      <invariant-4>A broken reference stops the batch with precise entity/field/source diagnostics and leaves no partial rows.</invariant-4>
+      <invariant-5>Rollback restores the pre-batch checkpoint exactly and is refused for unknown or already-rolled-back batches.</invariant-5>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Require a separate .dt backup or complete data export; the configuration dump alone is not business data.</rule-1>
+    <rule-2>Import in dependency order with source-reference maps and idempotent batch identifiers.</rule-2>
+    <rule-3>Preserve deletion marks, posted state, periodic history, recorder links and accumulation movements.</rule-3>
+    <rule-4>Reconcile counts, references, checksums and business totals before allowing cutover.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy to the actual injected-port pipeline API; purpose, scope, dependencies and architecture are unchanged.</note-1>
+    <note-2>Attachment import is reference-only accounting in this phase; byte storage and copy belong to the object-storage phase and are documented as a deferral.</note-2>
+    <note-3>Business-total fields are framework-declared integer fields to be confirmed when M-020/M-022 land.</note-3>
+    <note-4>Project and task stages are forward slots: they stay inactive with a typed FORWARD_SLOT_INACTIVE until M-020 and M-022 are supplied through availableTargetModules, and M-006 dependencies gain those modules once they are available.</note-4>
+    <note-5>Implementation evidence: 49 Bun tests with synthetic fixtures only, strict typecheck and canonical verify after two review remediation rounds.</note-5>
+  </notes>
+  <CrossLink to="UC-018" relation="implements" />
+</M-006>

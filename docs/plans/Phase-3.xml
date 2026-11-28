@@ -1,0 +1,76 @@
+<Phase-3 name="Project RFC and task core" status="done">
+  <goal>Deliver the central project → RFC → task lifecycle with validation, history, comments and payment eligibility.</goal>
+  <scope>
+    <in-scope>Only the listed modules, their planned source/test files and controller-owned index updates.</in-scope>
+    <out-of-scope>Other phase modules, unapproved legacy fixes, production data and external secret values.</out-of-scope>
+  </scope>
+  <assumptions>
+    <assumption-1>The approved requirements, technology stack and parity-first policy remain authoritative.</assumption-1>
+    <assumption-2>Every module has a verification file before implementation begins.</assumption-2>
+    <assumption-3>Configuration metadata is evidence of structure, not proof of runtime data or permissions.</assumption-3>
+  </assumptions>
+  <dependencies>
+    <dependency-1>Phase-2 reference data and identity policies are available.</dependency-1>
+    <dependency-2>No application code exists outside the contracted module scopes.</dependency-2>
+    <dependency-3>Phase-2 exit criteria and evidence are complete.</dependency-3>
+  </dependencies>
+
+  <step-1 module="M-020" status="done">
+    <description>Manage project lifecycle, financial approval, budget, teams, systems and timeline projections. Focus: Preserve the seven project statuses and posted-as-closed semantics. Require financial approval before task work outside placement status.</description>
+    <acceptance>A project moves through approved statuses and records a history snapshot for each write. A task cannot progress against a project lacking financial approval. Module checks pass.</acceptance>
+    <verification-ref>V-M-020</verification-ref>
+  </step-1>
+  <step-2 module="M-021" status="done">
+    <description>Manage RFCs as Document.Задание equivalents with approval, budget, child-task and payment-mode rules. Focus: Keep RFC lifecycle statuses distinct from the separate СтатусыЗадания dictionary. Preserve payment-by-RFC behavior and coerce Done to Closed when RFC payment is disabled.</description>
+    <acceptance>Creating an RFC from a project copies client, basis, payment mode and executors. Closing an RFC with an open child task is rejected with the child list. Module checks pass.</acceptance>
+    <verification-ref>V-M-021</verification-ref>
+  </step-2>
+  <step-3 module="M-022" status="done">
+    <description>Manage task creation, copying, status transitions, validation, time rules, history and payment eligibility. Focus: Preserve the twelve task statuses and form-level lifecycle date side effects. Replicate creation defaults from RFC, project, another task and the server API as separate paths.</description>
+    <acceptance>Creating from RFC applies the confirmed current-date, high-priority and system-team defaults. Done requires the confirmed billing, description and time invariants or an authorized exception. Module checks pass.</acceptance>
+    <verification-ref>V-M-022</verification-ref>
+  </step-3>
+  <step-4 module="M-023" status="done">
+    <description>Manage internal and client comments, notes, reminders, parent replies and read receipts. Focus: Separate internal and client-visible comment streams and fields. Preserve parent replies, rich-text images, read timestamps and deletion metadata.</description>
+    <acceptance>A client comment is visible to permitted client and internal participants but not other clients. Reading a comment records the correct actor-specific receipt exactly once. Module checks pass.</acceptance>
+    <verification-ref>V-M-023</verification-ref>
+  </step-4>
+
+  <verification-plan>
+    <verification-1>Run each module check from its canonical verification file.</verification-1>
+    <verification-2>Record command digest, evidence and any approved parity exception.</verification-2>
+    <verification-final>Phase exit: strict lint has 0 errors and 0 warnings; index/entity fields agree.</verification-final>
+  </verification-plan>
+
+  <risks>
+    <risk-1>Legacy form-side behavior is missed or a commented-out check is accidentally re-enabled.</risk-1>
+    <risk-2>Task status side effects diverge between UI, API and import paths.</risk-2>
+  </risks>
+
+  <observability>
+    <marker-rule>Critical branches emit [Module][function][BLOCK_NAME] with correlation ID and no secrets.</marker-rule>
+    <digest-rule>Failures are compacted to .mygrace/last-failures.md for the agent loop.</digest-rule>
+  </observability>
+
+  <evidence>
+    <evidence-1>Module test output plus database/API/UI evidence appropriate to the phase.</evidence-1>
+    <evidence-2>Metadata crosswalk delta and updated graph/verification indexes.</evidence-2>
+  </evidence>
+
+  <exit-criteria>
+    <criterion-1>All listed module checks pass, including failure and side-effect scenarios.</criterion-1>
+    <criterion-2>No unapproved behavior fix, secret value or out-of-scope source change is present.</criterion-2>
+    <criterion-3>Cross-module integration and authorization checks pass for touched surfaces.</criterion-3>
+    <criterion-4>Strict lint, status and next advice are reviewed before phase completion.</criterion-4>
+  </exit-criteria>
+
+  <rollback>
+    <rollback-1>Revert phase source changes and restore the previous database migration checkpoint.</rollback-1>
+    <rollback-2>Re-run lint and touched integration checks to confirm index and state consistency.</rollback-2>
+  </rollback>
+
+  <notes>
+    <note-1>Do not read other phase contracts in bulk; use graph-index and the current module only.</note-1>
+    <note-2>Controller owns indexes; workers edit only their assigned source/test scope.</note-2>
+  </notes>
+</Phase-3>

@@ -1,0 +1,25 @@
+<V-M-043 MODULE="M-043" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/api/src/integrations/telephony/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/api/src/integrations/telephony/index.test.ts</check-1>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Re-ingesting a call UID updates metadata without creating a duplicate call.</scenario-1>
+    <scenario-2 kind="failure">A known number resolves to the permitted counterparty or contact.</scenario-2>
+    <scenario-3 kind="side-effect">A recording is downloadable only by an actor authorized for the linked call and task.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[TelephonyIntegration][CallDeduplicator][BLOCK_DEDUPLICATE_CALL]</marker-1>
+    <marker-2>[TelephonyIntegration][CallLinkService][BLOCK_LINK_TASK]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-043>

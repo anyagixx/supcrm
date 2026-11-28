@@ -1,0 +1,53 @@
+<M-026 NAME="TimeWorkTracking" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Manage work entries, daily work reports, plan/fact projections and employee workload calculations.</purpose>
+  <path>packages/domain/src/time-tracking/index.ts</path>
+  <source-path>packages/domain/src/time-tracking/index.ts</source-path>
+  <test-path>packages/domain/src/time-tracking/index.test.ts</test-path>
+  <depends>M-003,M-011,M-022</depends>
+  <verification-ref>V-M-026</verification-ref>
+
+  <annotations>
+    <symbol-WorkEntryService PURPOSE="Public interface WorkEntryService for TimeWorkTracking." />
+    <symbol-DailyReportService PURPOSE="Public interface DailyReportService for TimeWorkTracking." />
+    <symbol-WorkloadCalculator PURPOSE="Public interface WorkloadCalculator for TimeWorkTracking." />
+    <symbol-TimeProjectionService PURPOSE="Public interface TimeProjectionService for TimeWorkTracking." />
+  </annotations>
+
+  <contract>
+    <purpose>Manage work entries, daily work reports, plan/fact projections and employee workload calculations.</purpose>
+    <inputs>
+      <param name="command" type="validated DTO" description="Authenticated, authorized and schema-validated command." />
+      <param name="context" type="AppContext" description="Transaction, clock, policy and correlation context." />
+    </inputs>
+    <outputs>
+      <param name="result" type="typed result" description="Committed domain result or explicit typed error." />
+      <param name="evidence" type="audit/outbox evidence" description="Actionable records for verification and operations." />
+    </outputs>
+    <errors>
+      <error code="TIMEWORKTRACKING_INVALID_INPUT" description="Input violates schema, references or required fields." />
+      <error code="TIMEWORKTRACKING_POLICY_VIOLATION" description="Actor or state transition violates the approved policy." />
+    </errors>
+    <invariants>
+      <invariant-1>No unauthorized state transition or data disclosure occurs.</invariant-1>
+      <invariant-2>State, history and required outbox evidence commit atomically.</invariant-2>
+      <invariant-3>Retries do not duplicate business effects or financial movements.</invariant-3>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Store work entries with periodic timestamps, author, task, client and hidden-record flag.</rule-1>
+    <rule-2>Calculate plan/fact by task status using the confirmed source formulas.</rule-2>
+    <rule-3>Synchronize linked work-entry client when the task client changes.</rule-3>
+    <rule-4>Keep workload snapshots separate from raw work entries.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Parity-first baseline: preserve confirmed active behavior; fixes require separate approval.</note-1>
+    <note-2>Contract refined under the approved implementation policy to the injected-port API and typed error surface; purpose, scope, dependencies and architecture are unchanged.</note-2>
+    <note-3>Dump evidence: Работы is a second-precision independent register with whole-minute effort and a hidden-record flag; ОтчетОРаботе is one report per employee and day; the workload formula divides planned executor time by the status factor (60 for ВРаботе, 300 otherwise) and by 15.</note-3>
+    <note-4>Changing a task client re-points every linked work entry with a history snapshot in the same unit of work; the composition root must share one unit of work between M-022 and M-026.</note-4>
+    <note-5>Deferred: 1C report numbering, posting and printing, attachment cascades (M-044), the exact user-to-employee crosswalk, server-timezone day boundaries (UTC used), manual report-line comments and period scoping of the legacy workload query.</note-5>
+    <note-6>Implementation evidence: 40 Bun tests, strict typecheck, canonical verify and 640-test full regression.</note-6>
+  </notes>
+  <CrossLink to="UC-011" relation="implements" />
+</M-026>

@@ -1,0 +1,112 @@
+<TechnologyStack VERSION="1.0.0">
+  <Runtime>bun &gt;=1.4 &lt;2</Runtime>
+  <Language>typescript &gt;=5.8 &lt;6</Language>
+  <Framework>React 19 + Vite + TanStack Router/Query; Hono API; modular monolith</Framework>
+  <Database>PostgreSQL &gt;=16 with Drizzle ORM and versioned SQL migrations</Database>
+
+  <Dependencies>
+    <dep name="react" version="19.x" purpose="Role-aware web interface and design system." />
+    <dep name="vite" version="pin in M-001" purpose="Web build and development tooling." />
+    <dep name="hono" version="4.x" purpose="Bun HTTP API, OpenAPI and validation integration." />
+    <dep name="drizzle-orm" version="pin in M-001" purpose="Typed PostgreSQL schema and queries." />
+    <dep name="pg" version="pin in M-001" purpose="PostgreSQL driver and integration tests." />
+    <dep name="zod" version="pin in M-001" purpose="Shared request, DTO and configuration schemas." />
+    <dep name="argon2" version="pin in M-001" purpose="Password hashing where local identity is used." />
+    <dep name="playwright" version="pin in M-001" purpose="Role-based end-to-end verification." />
+  </Dependencies>
+
+  <VersionConstraints>
+    <constraint lib="bun" min="1.4" max="&lt;2" reason="Approved runtime and bun test baseline." />
+    <constraint lib="typescript" min="5.8" max="&lt;6" reason="Strict typed domain and API contracts." />
+    <constraint lib="postgresql" min="16" max="supported stable" reason="RLS, JSONB, full-text search and transactional outbox." />
+    <constraint lib="node-compatible-libraries" min="verified in M-001" max="pinned lockfile" reason="No dependency is assumed Bun-compatible without a check." />
+  </VersionConstraints>
+
+  <Architecture>
+    <shape>Modular monolith with React web, Hono API, domain/data/contracts/testing packages and background workers.</shape>
+    <api>Versioned REST /api/v1 with OpenAPI, typed errors, idempotency keys, optimistic versions and SSE.</api>
+    <persistence>Normalized aggregates plus append-only history/status periods, ledger movements, projections and outbox.</persistence>
+    <time>UTC timestamptz storage; configurable IANA business zone, default Europe/Moscow; integer-minute durations.</time>
+    <money>Exact decimal values with explicit rounding and reconciliation; no binary floating-point arithmetic.</money>
+    <files>S3-compatible private object storage with metadata in PostgreSQL and authorized download endpoints.</files>
+    <search>PostgreSQL full-text and pg_trgm indexes rebuilt from migrated content.</search>
+    <jobs>PostgreSQL outbox and scheduler with row locks, idempotency, retries and dead-letter state.</jobs>
+  </Architecture>
+
+  <SourceLayout>
+    <app-web>apps/web</app-web>
+    <app-api>apps/api</app-api>
+    <domain>packages/domain</domain>
+    <data>packages/data</data>
+    <contracts>packages/contracts</contracts>
+    <migration>packages/migration</migration>
+    <testing>packages/testing</testing>
+    <runtime>packages/runtime</runtime>
+  </SourceLayout>
+
+  <LegacySource>
+    <configuration>SUP 2.05</configuration>
+    <path>sup_conf_xml</path>
+    <top-level-objects>621</top-level-objects>
+    <catalogs>31</catalogs>
+    <documents>18</documents>
+    <information-registers>52</information-registers>
+    <accumulation-registers>5</accumulation-registers>
+    <enums>38</enums>
+    <roles>16</roles>
+    <reports>45</reports>
+    <data-processors>33</data-processors>
+    <common-modules>85</common-modules>
+    <scheduled-jobs>12</scheduled-jobs>
+    <bsl-files>445</bsl-files>
+    <business-data-present>false</business-data-present>
+  </LegacySource>
+
+  <ParityPolicy>
+    <rule-1>Preserve confirmed active behavior, including documented anomalies, until a separate fix is approved.</rule-1>
+    <rule-2>Classify every metadata object as port, platform replacement or approved exclusion.</rule-2>
+    <rule-3>Configuration metadata proves declared structure, not runtime data, effective ACLs or report results.</rule-3>
+    <rule-4>All 45 reports and critical print forms require golden-data comparison.</rule-4>
+    <rule-5>No plaintext credential, token or active legacy secret is migrated.</rule-5>
+  </ParityPolicy>
+
+  <Security>
+    <authentication>Argon2id plus revocable server-side sessions; OIDC/IdP may be added after confirmation.</authentication>
+    <authorization>RBAC plus employer/client, assignment, curator, row and field policies; PostgreSQL RLS as defense in depth.</authorization>
+    <secrets>Server-side environment or secret-manager references; never browser storage, bundles, logs or fixtures.</secrets>
+    <uploads>Content-type validation, size limits, malware scanning and object-level authorized delivery.</uploads>
+    <audit>Append-only operational audit with actor, action, entity, correlation ID and redaction.</audit>
+    <transport>TLS, secure cookies, CSRF protection, rate limits and security headers.</transport>
+  </Security>
+
+  <Testing>
+    <module-level>bun test for each planned module test path.</module-level>
+    <integration-level>Real PostgreSQL tests for transactions, posting/reversal, RLS, migrations and idempotency.</integration-level>
+    <wave-level>Cross-module API and UI integration checks for touched surfaces.</wave-level>
+    <phase-level>Bun regression suite plus Playwright role journeys and strict MyGRACE lint.</phase-level>
+    <parity-level>Golden 1C scenarios, all-report snapshots, metadata coverage and migration reconciliation.</parity-level>
+    <mocking-policy>Prefer deterministic fakes for providers; never mock the authorization or ledger boundary under test.</mocking-policy>
+  </Testing>
+
+  <Observability>
+    <logger>Structured JSON logs with correlation ID and stable module/function/block fields.</logger>
+    <log-format>[Module][function][BLOCK_NAME] message</log-format>
+    <required-fields>correlationId, actorId, entityType, entityId, outcome</required-fields>
+    <redaction>Never log secrets, tokens, raw payroll, tax IDs or high-risk payloads.</redaction>
+    <metrics>HTTP latency/errors, job lag/failures, outbox depth, database health and reconciliation totals.</metrics>
+  </Observability>
+
+  <DeliveryShape>
+    <shape>Single deployable modular monolith plus web worker and background worker; object storage and managed PostgreSQL.</shape>
+    <environments>local, test, staging and production with separate databases, secrets and buckets.</environments>
+    <backup>Automated database backups plus object-storage versioning and tested restore runbook.</backup>
+    <cutover>Write freeze or controlled delta import, smoke tests, monitoring and app/data rollback checkpoint.</cutover>
+  </DeliveryShape>
+
+  <OpenTechnicalDecisions>
+    <decision-1>Pin exact package versions and lockfile during M-001 after compatibility checks.</decision-1>
+    <decision-2>Confirm identity provider, S3-compatible provider and production secret manager.</decision-2>
+    <decision-3>Confirm mail, Telegram and telephony endpoints/credentials after legacy secret rotation.</decision-3>
+    <decision-4>Confirm performance, data-volume, retention and recovery targets before Phase-9.</decision-4>
+  </OpenTechnicalDecisions>
+</TechnologyStack>

@@ -1,0 +1,27 @@
+<V-M-005 MODULE="M-005" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/migration/src/metadata-crosswalk/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/migration/src/metadata-crosswalk/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">The manifest contains exactly 621 unique direct objects with zero unclassified entries and valid source paths.</scenario-1>
+    <scenario-2 kind="failure">Truncated manifests, unknown Catalog/Report candidates, wrong existing targets, wrong rule ids and unsupported fields fail validation.</scenario-2>
+    <scenario-3 kind="side-effect">Equivalent reordered manifests serialize byte-identically and summary totals are normalized without mutation.</scenario-3>
+    <scenario-4 kind="failure">Sentinel credential values cannot pass validation or appear in canonical manifest/sidecar serialization.</scenario-4>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[MetadataCrosswalk][parseSupDump][BLOCK_PARSE_METADATA]</marker-1>
+    <marker-2>[MetadataCrosswalk][validateCrosswalk][BLOCK_VALIDATE_COVERAGE]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert exact counts, rule ownership, strict schema boundaries, deterministic bytes and secret non-leakage.</note-1>
+    <note-2>No credential values or raw XML payloads may appear in manifests, sidecars, errors or test logs.</note-2>
+  </notes>
+</V-M-005>

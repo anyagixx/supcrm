@@ -1,0 +1,25 @@
+<V-M-050 MODULE="M-050" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/web/src/features/dashboard/index.test.tsx</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/web/src/features/dashboard/index.test.tsx</check-1>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A manager drags a task to an allowed Kanban column and the server commits the transition.</scenario-1>
+    <scenario-2 kind="failure">A developer sees grouped status filters with current-executor default scope.</scenario-2>
+    <scenario-3 kind="side-effect">A forbidden transition leaves the board unchanged and displays the domain error.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[WorkbenchUI][KanbanBoard][BLOCK_REQUEST_TRANSITION]</marker-1>
+    <marker-2>[WorkbenchUI][WorkbenchViewModel][BLOCK_BUILD_KPI]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-050>

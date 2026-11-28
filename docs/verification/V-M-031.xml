@@ -1,0 +1,26 @@
+<V-M-031 MODULE="M-031" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/billing/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/billing/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A LUVr totals task and RFC lines using the correct historical client rate.</scenario-1>
+    <scenario-2 kind="failure">A billable task with zero client time blocks posting with an actionable error.</scenario-2>
+    <scenario-3 kind="side-effect">Marking a valid LUVr paid closes its RFCs and writes the payment ledger atomically.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[TimeSheetBilling][TimeSheetPostingService][BLOCK_CALCULATE_BILLING]</marker-1>
+    <marker-2>[TimeSheetBilling][RfcClosureService][BLOCK_CLOSE_PAID_RFC]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-031>

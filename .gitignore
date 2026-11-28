@@ -1,0 +1,29 @@
+# MyGRACE local trust and audit state
+.mygrace/
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+out/
+coverage/
+.turbo/
+.vite/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs and temporary files
+*.log
+*.tmp
+.DS_Store
+
+# 1C configuration dump (proprietary metadata; keep out of public VCS)
+sup_conf_xml/
+
+# Generated demo/seed artifacts
+.seed/

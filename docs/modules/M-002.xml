@@ -1,0 +1,63 @@
+<M-002 NAME="DatabaseFoundation" TYPE="DATA_LAYER" STATUS="done">
+  <purpose>Define PostgreSQL schema conventions, transactions, migrations, clocks, decimals and transactional outbox primitives.</purpose>
+  <path>packages/data/src/foundation/index.ts</path>
+  <source-path>packages/data/src/foundation/index.ts</source-path>
+  <test-path>packages/data/src/foundation/index.test.ts</test-path>
+  <depends>M-001</depends>
+  <verification-ref>V-M-002</verification-ref>
+
+  <annotations>
+    <symbol-createDatabaseFoundation PURPOSE="Construct the foundation from an injected PgClient, clock, id generator and safe logger." />
+    <symbol-withTransaction PURPOSE="Commit one transaction-bound unit of work or roll it back completely." />
+    <symbol-updateVersioned PURPOSE="Apply an allowlisted optimistic update with exact column-aware values." />
+    <symbol-MigrationRunner PURPOSE="Run an immutable, checksummed, prefix-ordered forward migration plan." />
+    <symbol-OutboxStore PURPOSE="Enqueue an idempotent message inside the active transaction." />
+  </annotations>
+
+  <contract>
+    <purpose>Define PostgreSQL schema conventions, transactions, migrations, clocks, decimals and transactional outbox primitives.</purpose>
+    <inputs>
+      <param name="client" type="PgClient" description="Injected driver-neutral PostgreSQL client; no URL or secret is accepted." />
+      <param name="clock" type="Clock" description="Canonical UTC time source, defaulting to the system clock." />
+      <param name="migration" type="MigrationInput" description="Unique id, ordered forward SQL and optional SHA-256 checksum." />
+      <param name="update" type="VersionedUpdateInput" description="Allowlisted table/columns, tenant, id, expected bigint version and exact values." />
+    </inputs>
+    <outputs>
+      <param name="foundation" type="DatabaseFoundation" description="Transaction and migration-runner factories with explicit lifecycle ownership." />
+      <param name="unitOfWork" type="UnitOfWork" description="Transaction-bound query, optimistic update and outbox enqueue surface." />
+      <param name="migrationResult" type="MigrationResult" description="Applied or skipped immutable migration ledger entries." />
+      <param name="exactValue" type="Decimal|Money|Minutes|UtcTimestamp" description="Validated exact values safe for persistence and comparison." />
+    </outputs>
+    <errors>
+      <error code="DATABASEFOUNDATION_INVALID_INPUT" description="Injected contract, exact value, SQL migration or patch is malformed." />
+      <error code="DATABASEFOUNDATION_POLICY_VIOLATION" description="Transaction scope, outbox dedupe or immutable migration policy is violated." />
+      <error code="VERSION_CONFLICT" description="No row matches the tenant, id and expected version." />
+      <error code="TRANSACTION_FAILED" description="Begin, operation boundary or commit failed before a successful commit." />
+      <error code="MIGRATION_FAILED" description="Migration plan, checksum, ledger, SQL or commit validation failed." />
+    </errors>
+    <invariants>
+      <invariant-1>Aggregate, audit/history and outbox writes share one transaction and roll back together.</invariant-1>
+      <invariant-2>Decimal/money values never use binary floats; minute values are non-negative whole bigints.</invariant-2>
+      <invariant-3>Persisted timestamps are canonical UTC and versioned writes cannot silently overwrite stale rows.</invariant-3>
+      <invariant-4>A successful commit remains successful when connection close fails; no post-commit rollback is attempted.</invariant-4>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Preserve source UUID, source reference, human number, deletion mark and optimistic version.</rule-1>
+    <rule-2>Enforce exact Decimal, Minutes, UTC timestamp and canonical date types per persisted column.</rule-2>
+    <rule-3>Bind supplied migration checksums to SQL and reject missing, reordered or altered forward-plan history.</rule-3>
+    <rule-4>Deduplicate outbox envelopes by tenant and key without losing valid JSON keys such as __proto__.</rule-4>
+    <rule-5>Emit only fixed secret-free markers; never log SQL parameters, credentials, payloads or raw errors.</rule-5>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy; architecture and dependencies are unchanged.</note-1>
+    <note-2>M-007 owns the server composition root and pool lifecycle; AppContext remains secret-free metadata.</note-2>
+    <note-3>Implementation evidence: 34 Bun tests, strict typecheck, canonical verify and independent scoped review PASS.</note-3>
+    <note-4>Real PostgreSQL integration remains a later gate; current tests use a deterministic injected fake client.</note-4>
+  </notes>
+  <CrossLink to="UC-008" relation="implements" />
+  <CrossLink to="UC-013" relation="implements" />
+  <CrossLink to="UC-018" relation="implements" />
+</M-002>

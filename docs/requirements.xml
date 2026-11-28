@@ -1,0 +1,290 @@
+<RequirementsAnalysis VERSION="1.0.0">
+  <Project>
+    <name>SUP</name>
+    <annotation>Approved functional-parity plan for the SUP 2.05 project, task, service, billing and workforce system.</annotation>
+    <keywords>sup, crm, project management, service desk, billing, payroll, 1c migration, mygrace</keywords>
+  </Project>
+
+  <SourceBaseline>
+    <configuration>SUP 2.05, vendor Genzis, managed application.</configuration>
+    <dump-path>sup_conf_xml</dump-path>
+    <top-level-metadata-count>621</top-level-metadata-count>
+    <business-data-present>false</business-data-present>
+    <parity-policy>Preserve confirmed active behavior; fixes require separate approval.</parity-policy>
+  </SourceBaseline>
+
+  <Actors>
+    <actor-Manager>Internal manager responsible for clients, projects, RFCs, tasks and delivery.</actor-Manager>
+    <actor-Developer>Internal executor responsible for assigned task work and time.</actor-Developer>
+    <actor-Support>First-line or technical support participant with scoped task/RFC access.</actor-Support>
+    <actor-Client>External client employee scoped to the employer counterparty.</actor-Client>
+    <actor-Finance>Internal finance/payroll actor with authorized financial data.</actor-Finance>
+    <actor-Administrator>Internal administrator for identity, access, configuration, jobs and recovery.</actor-Administrator>
+    <actor-MigrationOperator>Operator responsible for import, reconciliation and cutover.</actor-MigrationOperator>
+  </Actors>
+
+  <UseCases>
+    <UC-001>
+      <Actor>Employee or client user</Actor>
+      <Action>Authenticate and open the correct role-specific workspace</Action>
+      <Goal>Reach an authorized workspace without seeing another role’s navigation or data</Goal>
+      <Preconditions>Valid credentials and an active user</Preconditions>
+      <AcceptanceCriteria>Correct landing page; direct access to forbidden routes and objects is denied</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-001,DF-003</RelatedFlows>
+      <RelatedModules>M-003,M-007,M-008,M-011,M-050</RelatedModules>
+    </UC-001>
+    <UC-002>
+      <Actor>Manager or administrator</Actor>
+      <Action>Maintain clients, contacts, employees, systems, infrastructure, contracts and rates</Action>
+      <Goal>Keep reference data and ownership relationships consistent</Goal>
+      <Preconditions>Authorized manager scope</Preconditions>
+      <AcceptanceCriteria>Owned records validate; tax IDs, credentials and rates are redacted by policy</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-001</RelatedFlows>
+      <RelatedModules>M-010,M-011,M-012,M-013,M-014</RelatedModules>
+    </UC-002>
+    <UC-003>
+      <Actor>Manager</Actor>
+      <Action>Create and manage a project through delivery statuses</Action>
+      <Goal>Control scope, team, budget, financial approval and timeline</Goal>
+      <Preconditions>Client, contract and responsible employees exist</Preconditions>
+      <AcceptanceCriteria>Status rules, approval gates, history and Gantt output match approved scenarios</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-001</RelatedFlows>
+      <RelatedModules>M-020,M-050,M-051,M-053</RelatedModules>
+    </UC-003>
+    <UC-004>
+      <Actor>Manager, support or client</Actor>
+      <Action>Create and progress an RFC with child tasks and payment mode</Action>
+      <Goal>Move a request through estimate, budget, work, release, payment and closure</Goal>
+      <Preconditions>Project/client and RFC type are available</Preconditions>
+      <AcceptanceCriteria>Open-task, hour and status-lock rules match source; non-RFC payment closes correctly</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-001,DF-004</RelatedFlows>
+      <RelatedModules>M-021,M-022,M-042,M-050,M-051</RelatedModules>
+    </UC-004>
+    <UC-005>
+      <Actor>Responsible manager</Actor>
+      <Action>Create, assign and estimate a task from RFC, project or another task</Action>
+      <Goal>Produce a valid task with confirmed defaults and lifecycle fields</Goal>
+      <Preconditions>Permitted basis and system team</Preconditions>
+      <AcceptanceCriteria>Creation path defaults, required fields, priority, dates and descriptions match source</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-001</RelatedFlows>
+      <RelatedModules>M-022,M-050,M-051</RelatedModules>
+    </UC-005>
+    <UC-006>
+      <Actor>Developer or responsible manager</Actor>
+      <Action>Update task status, time, work, comments and files</Action>
+      <Goal>Execute and review work with a complete audit trail</Goal>
+      <Preconditions>Assigned task and permitted role</Preconditions>
+      <AcceptanceCriteria>Transition rules, history, work totals and notifications are atomic and visible</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-001,DF-002</RelatedFlows>
+      <RelatedModules>M-022,M-023,M-026,M-044,M-050,M-051</RelatedModules>
+    </UC-006>
+    <UC-007>
+      <Actor>Client user</Actor>
+      <Action>View own projects, RFCs, problems, tasks and LUVr documents and comment</Action>
+      <Goal>Collaborate without accessing internal or other-client data</Goal>
+      <Preconditions>Active client employee linked to employer</Preconditions>
+      <AcceptanceCriteria>All reads/writes are employer-scoped; internal comments, payroll, rates and secrets are absent</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-003</RelatedFlows>
+      <RelatedModules>M-003,M-010,M-020,M-021,M-022,M-023,M-031,M-052</RelatedModules>
+    </UC-007>
+    <UC-008>
+      <Actor>System and domain services</Actor>
+      <Action>Validate and record every task status and payment-eligibility change</Action>
+      <Goal>Keep lifecycle history and payable projections consistent</Goal>
+      <Preconditions>Validated task mutation</Preconditions>
+      <AcceptanceCriteria>Previous status duration closes; new period appends; payment rows update exactly once</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-002</RelatedFlows>
+      <RelatedModules>M-002,M-004,M-022,M-030,M-056</RelatedModules>
+    </UC-008>
+    <UC-009>
+      <Actor>Release manager</Actor>
+      <Action>Plan releases and assign tasks/RFCs under system release policy</Action>
+      <Goal>Deliver changes with traceable release history</Goal>
+      <Preconditions>System release policy and active release</Preconditions>
+      <AcceptanceCriteria>Required release, assignment history and production-state behavior match source</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-004</RelatedFlows>
+      <RelatedModules>M-025,M-051,M-053</RelatedModules>
+    </UC-009>
+    <UC-010>
+      <Actor>Manager or support</Actor>
+      <Action>Record problems and link their source and solution</Action>
+      <Goal>Maintain one-to-one problem causality</Goal>
+      <Preconditions>Accessible source and solution objects</Preconditions>
+      <AcceptanceCriteria>Link replacement, status and history match source without cross-client leakage</AcceptanceCriteria>
+      <Priority>medium</Priority>
+      <RelatedFlows>DF-004</RelatedFlows>
+      <RelatedModules>M-024,M-051,M-052</RelatedModules>
+    </UC-010>
+    <UC-011>
+      <Actor>Employee or manager</Actor>
+      <Action>Record work, daily reports, schedules, attendance and workload</Action>
+      <Goal>Measure planned and actual work consistently</Goal>
+      <Preconditions>Employee, task and production calendar exist</Preconditions>
+      <AcceptanceCriteria>Minutes, status formulas, recorder links and workload snapshots reconcile</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-005</RelatedFlows>
+      <RelatedModules>M-011,M-026,M-027,M-050,M-053</RelatedModules>
+    </UC-011>
+    <UC-012>
+      <Actor>Employee, approver or finance</Actor>
+      <Action>Request, approve, revoke and settle leave</Action>
+      <Goal>Maintain balances, leave sheets and payable vacation amounts</Goal>
+      <Preconditions>Employment and calendar data exist</Preconditions>
+      <AcceptanceCriteria>Status, balance, holiday and ledger calculations match source</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-005</RelatedFlows>
+      <RelatedModules>M-011,M-028,M-032,M-050,M-053</RelatedModules>
+    </UC-012>
+    <UC-013>
+      <Actor>Manager or finance</Actor>
+      <Action>Create, post, pay and unpost LUVr documents</Action>
+      <Goal>Bill task/RFC work and close paid RFCs accurately</Goal>
+      <Preconditions>Completed tasks, effective rates and permitted project</Preconditions>
+      <AcceptanceCriteria>Earned/billed totals, zero-time guards, RFC closure and reversals match source</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-002</RelatedFlows>
+      <RelatedModules>M-013,M-030,M-031,M-033,M-051,M-052,M-053</RelatedModules>
+    </UC-013>
+    <UC-014>
+      <Actor>Finance or payroll approver</Actor>
+      <Action>Calculate and approve payslips and vacation pay</Action>
+      <Goal>Pay each participation role with exact rates, bonuses and totals</Goal>
+      <Preconditions>Work entries, employee rates and leave data exist</Preconditions>
+      <AcceptanceCriteria>Line calculations, rounding correction, statuses and ledger totals match source</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-002,DF-005</RelatedFlows>
+      <RelatedModules>M-013,M-028,M-030,M-032,M-033,M-051,M-053</RelatedModules>
+    </UC-014>
+    <UC-015>
+      <Actor>System integrations</Actor>
+      <Action>Deliver mail, Telegram, call and in-app notifications</Action>
+      <Goal>Inform permitted participants reliably without secrets or duplicates</Goal>
+      <Preconditions>Event, recipient preferences and provider configuration</Preconditions>
+      <AcceptanceCriteria>Recipient, quiet-hour, retry, media and deduplication behavior matches approved scenarios</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-003</RelatedFlows>
+      <RelatedModules>M-023,M-040,M-041,M-042,M-043,M-044,M-055</RelatedModules>
+    </UC-015>
+    <UC-016>
+      <Actor>Manager, developer or finance analyst</Actor>
+      <Action>Run all SUP reports with saved filters and exports</Action>
+      <Goal>Obtain identical operational and financial metrics</Goal>
+      <Preconditions>Authorized report and sufficient data</Preconditions>
+      <AcceptanceCriteria>All 45 reports match golden filters, groupings, totals and access rules</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-006</RelatedFlows>
+      <RelatedModules>M-033,M-053,M-055,M-056</RelatedModules>
+    </UC-016>
+    <UC-017>
+      <Actor>Administrator</Actor>
+      <Action>Manage users, access, configuration, jobs, audit, imports and backups</Action>
+      <Goal>Operate the system safely and explain effective permissions</Goal>
+      <Preconditions>Administrator session</Preconditions>
+      <AcceptanceCriteria>Every change is audited; secrets are not revealed; jobs and restore controls are safe</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-006</RelatedFlows>
+      <RelatedModules>M-001,M-003,M-004,M-005,M-054,M-055</RelatedModules>
+    </UC-017>
+    <UC-018>
+      <Actor>Migration operator</Actor>
+      <Action>Import and reconcile SUP data from a separate 1C export</Action>
+      <Goal>Create a complete, idempotent and reversible PostgreSQL migration</Goal>
+      <Preconditions>Data export, attachments and source-reference map</Preconditions>
+      <AcceptanceCriteria>Counts, references, checksums, history, movements and totals reconcile; rollback works</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-006</RelatedFlows>
+      <RelatedModules>M-002,M-005,M-006,M-014,M-056</RelatedModules>
+    </UC-018>
+    <UC-019>
+      <Actor>Authorized user</Actor>
+      <Action>Upload, view and search rich text and attachments</Action>
+      <Goal>Collaborate with safe files and permission-aware search</Goal>
+      <Preconditions>Permitted subject and valid file</Preconditions>
+      <AcceptanceCriteria>HTML is sanitized, uploads scanned, downloads authorized and search results scoped</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-003</RelatedFlows>
+      <RelatedModules>M-023,M-044,M-051</RelatedModules>
+    </UC-019>
+    <UC-020>
+      <Actor>Release operator</Actor>
+      <Action>Deploy, cut over, monitor and roll back SUP</Action>
+      <Goal>Launch without data loss or unrecoverable downtime</Goal>
+      <Preconditions>Passed parity gate, backup and reviewed runbook</Preconditions>
+      <AcceptanceCriteria>Smoke tests pass; monitoring is active; rollback restores app and data checkpoint</AcceptanceCriteria>
+      <Priority>high</Priority>
+      <RelatedFlows>DF-006</RelatedFlows>
+      <RelatedModules>M-001,M-004,M-007,M-054,M-056,M-057</RelatedModules>
+    </UC-020>
+  </UseCases>
+
+  <Flows>
+    <DF-001>
+      <Name>ProjectToTask</Name>
+      <Description>Project or client request creates RFC and tasks, validates assignment and progresses lifecycle.</Description>
+    </DF-001>
+    <DF-002>
+      <Name>TaskToSettlement</Name>
+      <Description>Completed task feeds payment projections, LUVr, payroll and ledger postings.</Description>
+    </DF-002>
+    <DF-003>
+      <Name>ClientCollaboration</Name>
+      <Description>Client and employee exchange scoped comments, files, mail, Telegram and call context.</Description>
+    </DF-003>
+    <DF-004>
+      <Name>ReleaseAndProblem</Name>
+      <Description>Problems and tasks are linked to releases with periodic history.</Description>
+    </DF-004>
+    <DF-005>
+      <Name>WorkforceTime</Name>
+      <Description>Work, schedules, attendance and leave produce workload and payroll inputs.</Description>
+    </DF-005>
+    <DF-006>
+      <Name>MigrationAndOperations</Name>
+      <Description>Metadata coverage, data import, reports, administration, parity and cutover form one controlled release path.</Description>
+    </DF-006>
+  </Flows>
+
+  <NonGoals>
+    <item-1>No pixel-for-pixel clone of the 1C managed interface or web-client extension.</item-1>
+    <item-2>No execution of BSL, COM objects, Windows certificate APIs or proprietary 1C database tables.</item-2>
+    <item-3>No migration of plaintext passwords, bot tokens or active legacy credentials.</item-3>
+    <item-4>No automatic correction of contradictory legacy rules without a separately approved change.</item-4>
+    <item-5>No native mobile application, new sales pipeline or unrelated ERP/accounting scope.</item-5>
+  </NonGoals>
+
+  <Constraints>
+    <constraint-1>TypeScript on Bun with bun test; React web client; PostgreSQL persistence.</constraint-1>
+    <constraint-2>Business time is stored as UTC timestamptz with a configurable IANA zone, default Europe/Moscow.</constraint-2>
+    <constraint-3>Durations use integer minutes; money uses exact decimal arithmetic.</constraint-3>
+    <constraint-4>Every server read/write enforces role, tenant, row and field authorization.</constraint-4>
+    <constraint-5>Secrets are server-side references; logs, browser bundles and fixtures contain no secret values.</constraint-5>
+    <constraint-6>The sup_conf_xml tree is read-only source evidence and must not be modified.</constraint-6>
+    <constraint-7>All 621 metadata objects require an approved port/replacement/exclusion classification.</constraint-7>
+  </Constraints>
+
+  <Risks>
+    <risk-1>The dump has no business records, effective ACL assignments, constant values or saved user settings.</risk-1>
+    <risk-2>Legacy contradictions include disabled budget checks, removed Gantt statuses, an unused RFC role check and client filter mapping defects.</risk-2>
+    <risk-3>Client task permissions and non-password secret fields in 1C are unsafe to copy literally.</risk-3>
+    <risk-4>Report schemas, print forms, ValueStorage and attachments require dedicated conversion and golden tests.</risk-4>
+    <risk-5>Production integration endpoints, credentials and runtime schedules are not proven by configuration metadata.</risk-5>
+    <risk-6>Full parity depends on representative anonymized 1C data and stakeholder walkthroughs.</risk-6>
+  </Risks>
+
+  <OpenQuestions>
+    <question-1>Which .dt backup or complete data export and attachment tree will be supplied?</question-1>
+    <question-2>Is test access to a working SUP 2.05 infobase available for golden scenarios?</question-2>
+    <question-3>Confirm production business time zone, identity provider, S3-compatible storage and integration providers.</question-3>
+    <question-4>Which known legacy defects, if any, should be fixed after the parity baseline?</question-4>
+    <question-5>What concurrent-user, data-volume, report-latency and recovery targets apply?</question-5>
+  </OpenQuestions>
+</RequirementsAnalysis>

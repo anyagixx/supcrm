@@ -1,0 +1,48 @@
+{
+  "name": "@sup/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./api": {
+      "types": "./src/api/index.ts",
+      "import": "./src/api/index.ts"
+    },
+    "./integrations/mail": {
+      "types": "./src/integrations/mail/index.ts",
+      "import": "./src/integrations/mail/index.ts"
+    },
+    "./integrations/telegram": {
+      "types": "./src/integrations/telegram/index.ts",
+      "import": "./src/integrations/telegram/index.ts"
+    },
+    "./integrations/telephony": {
+      "types": "./src/integrations/telephony/index.ts",
+      "import": "./src/integrations/telephony/index.ts"
+    },
+    "./jobs": {
+      "types": "./src/jobs/index.ts",
+      "import": "./src/jobs/index.ts"
+    },
+    "./admin": {
+      "types": "./src/admin/index.ts",
+      "import": "./src/admin/index.ts"
+    },
+    "./deployment": {
+      "types": "./src/deployment/index.ts",
+      "import": "./src/deployment/index.ts"
+    }
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "1.6.3",
+    "@sup/data": "workspace:*",
+    "@sup/domain": "workspace:*",
+    "@sup/runtime": "workspace:*",
+    "hono": "4.13.23",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
+  }
+}

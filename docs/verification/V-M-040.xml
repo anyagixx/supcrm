@@ -1,0 +1,26 @@
+<V-M-040 MODULE="M-040" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/notifications/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/notifications/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A task status change queues the expected participant notifications once.</scenario-1>
+    <scenario-2 kind="failure">Email scheduled inside quiet hours is deferred while Telegram follows the confirmed immediate path.</scenario-2>
+    <scenario-3 kind="side-effect">A failed provider call retries without duplicating the business event.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[NotificationService][NotificationRouter][BLOCK_RESOLVE_RECIPIENTS]</marker-1>
+    <marker-2>[NotificationService][OutboxEmitter][BLOCK_ENQUEUE_MESSAGE]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-040>

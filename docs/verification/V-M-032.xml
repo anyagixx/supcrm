@@ -1,0 +1,26 @@
+<V-M-032 MODULE="M-032" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/payroll/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/payroll/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A mixed-role payslip matches source participation rates and the bonus threshold boundary.</scenario-1>
+    <scenario-2 kind="failure">The sum of line amounts reconciles to the declared payslip total after rounding correction.</scenario-2>
+    <scenario-3 kind="side-effect">Posting a payslip updates linked RFC payment records without exposing payroll to clients.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[PayrollCalculation][BonusAllocator][BLOCK_CALCULATE_BONUS]</marker-1>
+    <marker-2>[PayrollCalculation][PayrollCalculator][BLOCK_RECONCILE_TOTAL]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-032>

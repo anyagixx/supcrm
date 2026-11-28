@@ -1,0 +1,25 @@
+<V-M-056 MODULE="M-056" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/testing/src/parity/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/testing/src/parity/index.test.ts</check-1>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">The parity suite passes every approved golden scenario with no unexplained difference.</scenario-1>
+    <scenario-2 kind="failure">A deliberate cross-tenant or secret-leak regression fails the security suite.</scenario-2>
+    <scenario-3 kind="side-effect">A migration with missing references or unbalanced financial totals cannot pass.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ParityVerification][GoldenScenarioRunner][BLOCK_COMPARE_SCENARIO]</marker-1>
+    <marker-2>[ParityVerification][SecuritySuite][BLOCK_TEST_ISOLATION]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-056>

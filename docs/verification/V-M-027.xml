@@ -1,0 +1,26 @@
+<V-M-027 MODULE="M-027" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/attendance/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/attendance/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A schedule records planned and actual times with the correct presence type.</scenario-1>
+    <scenario-2 kind="failure">Billing excludes non-working days according to the production calendar.</scenario-2>
+    <scenario-3 kind="side-effect">A manager cannot edit another team’s schedule without an authorized scope.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ScheduleAttendance][ScheduleService][BLOCK_VALIDATE_DAY]</marker-1>
+    <marker-2>[ScheduleAttendance][ProductionCalendarService][BLOCK_RESOLVE_DAY]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-027>

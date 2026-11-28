@@ -1,0 +1,68 @@
+<M-023 NAME="Collaboration" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Manage internal and client comments, notes, reminders, parent replies and read receipts.</purpose>
+  <path>packages/domain/src/collaboration/index.ts</path>
+  <source-path>packages/domain/src/collaboration/index.ts</source-path>
+  <test-path>packages/domain/src/collaboration/index.test.ts</test-path>
+  <depends>M-003,M-011,M-020,M-021,M-022</depends>
+  <verification-ref>V-M-023</verification-ref>
+
+  <annotations>
+    <symbol-createCollaboration PURPOSE="Compose comment, note, reminder and read-receipt services over injected ports." />
+    <symbol-createCommentService PURPOSE="Create, edit, soft-delete and list internal/client comments under one visibility oracle." />
+    <symbol-createNoteService PURPOSE="Manage owner-isolated notes on arbitrary permitted subjects." />
+    <symbol-createReminderService PURPOSE="Schedule, send and cancel idempotent reminders linked to a subject." />
+    <symbol-createReadReceiptService PURPOSE="Record one actor-specific read receipt per entity and derive unread counts." />
+    <symbol-evaluateCommentAccess PURPOSE="Single visibility oracle separating internal and client streams without existence leaks." />
+  </annotations>
+
+  <contract>
+    <purpose>Manage internal and client comments, notes, reminders, parent replies and read receipts.</purpose>
+    <inputs>
+      <param name="actor" type="CollaborationActor" description="Authenticated actor with canonical M-003 roles, the 13 canonical permissions and optional employee/counterparty identity." />
+      <param name="command" type="CommentCreateInput|NoteCommand|ReminderCommand|ReadReceiptInput" description="Subject, stream, parent reply, opaque rich-text/image references, note text and reminder timing." />
+      <param name="expectedVersion" type="bigint" description="Optimistic version for comment/note updates and reminder state changes." />
+    </inputs>
+    <outputs>
+      <param name="comment" type="InternalComment|ClientComment" description="Discriminated comment stream read model with deletion and read metadata." />
+      <param name="note" type="Note" description="Owner-isolated note with subject reference and colour mark." />
+      <param name="reminder" type="Reminder" description="Scheduled/sent/cancelled reminder with due instant and source link." />
+      <param name="receipt" type="ReadReceipt" description="Single actor-specific read timestamp for an entity." />
+      <param name="event" type="CollaborationEvent" description="comment.created (new comments only) or reminder.sent (idempotent)." />
+    </outputs>
+    <errors>
+      <error code="COLLABORATION_INVALID_INPUT" description="Malformed fields, invalid reply parent, unsupported image on the client stream or invalid reminder timing." />
+      <error code="COLLABORATION_POLICY_VIOLATION" description="Tenant, counterparty, participant, role or non-canonical permission denial." />
+      <error code="COLLABORATION_ACCESS_DENIED" description="Unavailable or unauthorized subject; one identical denial so existence never leaks." />
+      <error code="COLLABORATION_NOT_FOUND" description="Unknown comment, note, reminder or receipt within the caller's visible scope." />
+      <error code="COLLABORATION_UNKNOWN_REFERENCE" description="Unresolved subject, employee or actor reference." />
+      <error code="COLLABORATION_VERSION_CONFLICT" description="Expected version no longer matches the committed record." />
+      <error code="COLLABORATION_INVALID_TRANSITION" description="Illegal reminder state change." />
+      <error code="COLLABORATION_TRANSACTION_FAILED" description="The collaboration transaction failed and staged rows and events were discarded." />
+    </errors>
+    <invariants>
+      <invariant-1>Internal and client comment streams are structurally separate; a client actor can never reach the internal stream.</invariant-1>
+      <invariant-2>A client comment is visible only to its own counterparty participants and permitted internal participants, never to another counterparty.</invariant-2>
+      <invariant-3>Replies require the same tenant, stream, subject and a live parent, with cycle detection and a bounded depth.</invariant-3>
+      <invariant-4>Updates never re-emit the new-comment notification; read receipts are recorded exactly once per entity and actor, and reminder sends are replay-idempotent.</invariant-4>
+      <invariant-5>Only the canonical M-003 13-permission vocabulary is accepted, images are opaque references only, and logs never contain bodies or identities.</invariant-5>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Separate internal and client-visible comment streams and fields.</rule-1>
+    <rule-2>Preserve parent replies, rich-text images, read timestamps and deletion metadata.</rule-2>
+    <rule-3>Notify on new comments only, not on ordinary edits.</rule-3>
+    <rule-4>Link notes and reminders to arbitrary permitted subjects without leaking their existence.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy to the actual injected-port API and typed error surface; purpose, scope, dependencies and architecture are unchanged.</note-1>
+    <note-2>Dump evidence: КомментарииИсполнителя is task-only with parent self-link, rich-text storage, image tabular section and deletion date; КомментарииКлиента accepts task/RFC/project without images; Заметки is owner-isolated with ЦветаЗаметок; НапоминанияПользователя supplies the four timing modes; ОбщийЗадачи supplies new-comment-only notification with role-slot audience.</note-2>
+    <note-3>Parity notes: client-stream deletion metadata mirrors the standard deletion mark, client images live in the formatted document and are rejected on that stream, the legacy read-only comment form is relaxed for authorized edits, reminder cancellation keeps an audited status instead of deleting the register row, and the reply depth guard is an implementation bound.</note-3>
+    <note-4>Deferred: other-user note views and shared notes, 1C numbering/UUID crosswalk, attachment and image bytes (M-044), full-text search (M-044/M-053), mail/Telegram scheduling (M-040/041/042/055) and actor-to-employee defaults.</note-4>
+    <note-5>Implementation evidence: 39 Bun tests, strict typecheck, canonical verify and 539-test full regression.</note-5>
+  </notes>
+  <CrossLink to="UC-006" relation="implements" />
+  <CrossLink to="UC-007" relation="implements" />
+  <CrossLink to="UC-015" relation="implements" />
+</M-023>

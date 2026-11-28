@@ -1,0 +1,20 @@
+{
+  "name": "@sup/migration",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./metadata-crosswalk": {
+      "types": "./src/metadata-crosswalk/index.ts",
+      "import": "./src/metadata-crosswalk/index.ts"
+    },
+    "./pipeline": {
+      "types": "./src/pipeline/index.ts",
+      "import": "./src/pipeline/index.ts"
+    }
+  },
+  "dependencies": {
+    "@sup/runtime": "workspace:*",
+    "fast-xml-parser": "5.12.1"
+  }
+}

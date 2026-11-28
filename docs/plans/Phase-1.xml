@@ -1,0 +1,90 @@
+<Phase-1 name="Foundation and parity baseline" status="done">
+  <goal>Establish the runtime, PostgreSQL conventions, identity, configuration, metadata crosswalk, API and shell.</goal>
+  <scope>
+    <in-scope>Only the listed modules, their planned source/test files and controller-owned index updates.</in-scope>
+    <out-of-scope>Other phase modules, unapproved legacy fixes, production data and external secret values.</out-of-scope>
+  </scope>
+  <assumptions>
+    <assumption-1>The approved requirements, technology stack and parity-first policy remain authoritative.</assumption-1>
+    <assumption-2>Every module has a verification file before implementation begins.</assumption-2>
+    <assumption-3>Configuration metadata is evidence of structure, not proof of runtime data or permissions.</assumption-3>
+  </assumptions>
+  <dependencies>
+    <dependency-1>Approved MyGRACE contracts and verification files for every phase module.</dependency-1>
+    <dependency-2>Bun 1.4+ and PostgreSQL client tooling are available.</dependency-2>
+  </dependencies>
+
+  <step-1 module="M-001" status="done">
+    <description>Provide reproducible Bun and TypeScript monorepo tooling, configuration and CI without application behavior. Focus: Validate environment configuration at startup and refuse missing secrets or unsafe production settings. Pin dependency versions in the lockfile and expose one documented local verification command.</description>
+    <acceptance>A valid environment creates an app context with explicit runtime metadata. Missing DATABASE_URL, invalid present secret references, placeholders and unsafe production TLS settings fail with actionable typed errors; optional absent secret references are allowed. Module checks and strict typecheck pass.</acceptance>
+    <verification-ref>V-M-001</verification-ref>
+  </step-1>
+  <step-2 module="M-002" status="done">
+    <description>Define PostgreSQL schema conventions, transactions, migrations, clocks, decimals and transactional outbox primitives. Focus: Preserve source UUID, source reference, human number, deletion mark and optimistic version. Store durations as integer minutes and money as exact decimal values, never binary floats.</description>
+    <acceptance>A transaction commits aggregate, audit and outbox writes together; forced later failure rolls them all back; interleaved writers conflict safely; exact column types, forward migration plans and secret-free markers are verified. Module checks and strict typecheck pass.</acceptance>
+    <verification-ref>V-M-002</verification-ref>
+  </step-2>
+  <step-3 module="M-003" status="done">
+    <description>Authenticate internal and client users and enforce role, tenant, row and field authorization on every server operation. Focus: Use Argon2id password verification and revocable server-side sessions with CSRF protection. Enforce RBAC plus employer/client, assignment, curator and record-level scope on the server.</description>
+    <acceptance>Client employer/project isolation, internal manager/admin task creation, strict Argon2id, dummy verification work, atomic session/CSRF rotation, permission revocation and Unicode/Russian DTO redaction are verified. Module checks and strict typecheck pass.</acceptance>
+    <verification-ref>V-M-003</verification-ref>
+  </step-3>
+  <step-4 module="M-004" status="done">
+    <description>Manage runtime settings, feature flags, business calendars and immutable audited operational events. Focus: Map SUP constants and feature flags without importing secret values. Record actor, action, entity, before/after metadata and correlation ID without sensitive payloads.</description>
+    <acceptance>Exact 25+7 SUP metadata, administrator/tenant policy, transaction-bound success audit, post-rollback conflict evidence, ordinary-user denial audit, canonical enum validation and recursive Russian/English redaction are verified. Module checks and strict typecheck pass.</acceptance>
+    <verification-ref>V-M-004</verification-ref>
+  </step-4>
+  <step-5 module="M-005" status="done">
+    <description>Parse the 1C configuration dump and produce a complete traceable crosswalk from every metadata object to the web replacement. Focus: Classify all 621 top-level objects as port, platform replacement or approved exclusion. Map catalogs, documents, attributes, tabular sections, enums, registers, roles, forms, reports and jobs.</description>
+    <acceptance>The manifest contains exactly 621 direct objects with zero unclassified entries; truncated, unknown, misowned and extra-field candidates fail; serialization is canonical and the 0600 secret sidecar contains only opaque references. Module checks and strict typecheck pass.</acceptance>
+    <verification-ref>V-M-005</verification-ref>
+  </step-5>
+  <step-6 module="M-007" status="done">
+    <description>Expose validated versioned HTTP APIs, OpenAPI contracts, domain errors and permission-scoped realtime events. Focus: Validate every request with shared schemas and return stable typed error codes. Require authentication, authorization, idempotency keys and expected versions on mutations.</description>
+    <acceptance>Real session routes enforce streaming body limits, Bearer/CSRF/auth, idempotent login/logout/rotate replay and sanitized async startup cleanup; versioned domain guards, stable OpenAPI errors and per-subscriber SSE isolation/redaction are verified. Module checks and strict typecheck pass.</acceptance>
+    <verification-ref>V-M-007</verification-ref>
+  </step-6>
+  <step-7 module="M-008" status="done">
+    <description>Provide the responsive Russian-language application shell, design system and permission-aware navigation. Focus: Render navigation from server-effective permissions, not role names alone. Provide keyboard access, visible focus, semantic landmarks and responsive layouts.</description>
+    <acceptance>Each canonical role lands on its correct workspace with only effective permitted navigation; denied/unknown/no-access/unauthenticated states are explicit; keyboard, focus, Escape and narrow-viewport behavior are verified; invented permissions and audience crossings fail closed. Module checks and strict typecheck pass.</acceptance>
+    <verification-ref>V-M-008</verification-ref>
+  </step-7>
+
+  <verification-plan>
+    <verification-1>Run each module check from its canonical verification file.</verification-1>
+    <verification-2>Record command digest, evidence and any approved parity exception.</verification-2>
+    <verification-final>Phase exit: strict lint has 0 errors and 0 warnings; index/entity fields agree.</verification-final>
+  </verification-plan>
+
+  <risks>
+    <risk-1>Runtime or database conventions drift from the approved modular-monolith architecture.</risk-1>
+    <risk-2>Metadata parsing accidentally captures secret values.</risk-2>
+  </risks>
+
+  <observability>
+    <marker-rule>Critical branches emit [Module][function][BLOCK_NAME] with correlation ID and no secrets.</marker-rule>
+    <digest-rule>Failures are compacted to .mygrace/last-failures.md for the agent loop.</digest-rule>
+  </observability>
+
+  <evidence>
+    <evidence-1>Module test output plus database/API/UI evidence appropriate to the phase.</evidence-1>
+    <evidence-2>Metadata crosswalk delta and updated graph/verification indexes.</evidence-2>
+  </evidence>
+
+  <exit-criteria>
+    <criterion-1>All listed module checks pass, including failure and side-effect scenarios.</criterion-1>
+    <criterion-2>No unapproved behavior fix, secret value or out-of-scope source change is present.</criterion-2>
+    <criterion-3>Cross-module integration and authorization checks pass for touched surfaces.</criterion-3>
+    <criterion-4>Strict lint, status and next advice are reviewed before phase completion.</criterion-4>
+  </exit-criteria>
+
+  <rollback>
+    <rollback-1>Revert phase source changes and restore the previous database migration checkpoint.</rollback-1>
+    <rollback-2>Re-run lint and touched integration checks to confirm index and state consistency.</rollback-2>
+  </rollback>
+
+  <notes>
+    <note-1>Do not read other phase contracts in bulk; use graph-index and the current module only.</note-1>
+    <note-2>Controller owns indexes; workers edit only their assigned source/test scope.</note-2>
+  </notes>
+</Phase-1>

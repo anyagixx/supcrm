@@ -1,0 +1,28 @@
+<V-M-003 MODULE="M-003" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/identity/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/identity/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A client session reads only tasks within its employer and assigned projects.</scenario-1>
+    <scenario-2 kind="failure">Cross-client, cross-project, executor-only creation and cross-employer administrator requests are denied.</scenario-2>
+    <scenario-3 kind="side-effect">Role/permission changes revoke access; rotated CSRF state is persisted and replay/race attempts fail.</scenario-3>
+    <scenario-4 kind="failure">Unknown, disabled and unsupported-hassword users perform dummy Argon2id work and receive one generic error.</scenario-4>
+    <scenario-5 kind="success">Unicode/Russian sensitive fields and inflections are redacted recursively without leaking values or polluting prototypes.</scenario-5>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[IdentityAccess][authenticate][BLOCK_VERIFY_CREDENTIALS]</marker-1>
+    <marker-2>[IdentityAccess][PolicyEngine][BLOCK_AUTHORIZE]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert observable authorization, revocation, rotation, dummy-work and redaction outcomes.</note-1>
+    <note-2>No passwords, tokens, hashes, logins or raw DTO payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-003>

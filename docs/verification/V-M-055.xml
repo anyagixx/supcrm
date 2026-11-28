@@ -1,0 +1,25 @@
+<V-M-055 MODULE="M-055" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/api/src/jobs/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/api/src/jobs/index.test.ts</check-1>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Two workers cannot execute the same job instance concurrently.</scenario-1>
+    <scenario-2 kind="failure">A failed job retries within policy and then records a dead-letter failure.</scenario-2>
+    <scenario-3 kind="side-effect">Daily snapshots contain the expected plan, fact and closed totals for the business date.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[BackgroundJobs][JobRunner][BLOCK_EXECUTE_JOB]</marker-1>
+    <marker-2>[BackgroundJobs][SnapshotService][BLOCK_WRITE_SNAPSHOT]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-055>

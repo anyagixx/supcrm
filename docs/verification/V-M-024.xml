@@ -1,0 +1,26 @@
+<V-M-024 MODULE="M-024" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/problems/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/problems/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Linking a new source replaces the prior source mapping for that problem.</scenario-1>
+    <scenario-2 kind="failure">A problem link cannot point to an object the actor cannot access.</scenario-2>
+    <scenario-3 kind="side-effect">Resolving a problem preserves its source and solution history.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ProblemManagement][ProblemLinkService][BLOCK_REPLACE_LINK]</marker-1>
+    <marker-2>[ProblemManagement][ProblemService][BLOCK_VALIDATE_STATUS]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-024>

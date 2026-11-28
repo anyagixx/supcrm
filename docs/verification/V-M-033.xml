@@ -1,0 +1,26 @@
+<V-M-033 MODULE="M-033" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/finance-views/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/finance-views/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Income and expense totals reconcile to posted ledger movements for a selected period.</scenario-1>
+    <scenario-2 kind="failure">A manager sees permitted operational payment status but not unauthorized payroll detail.</scenario-2>
+    <scenario-3 kind="side-effect">Client credit and employee debit reports return matching source totals on golden data.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[FinanceViews][ProfitMarginQuery][BLOCK_CALCULATE_MARGIN]</marker-1>
+    <marker-2>[FinanceViews][PaymentStatusService][BLOCK_FILTER_STATUS]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-033>

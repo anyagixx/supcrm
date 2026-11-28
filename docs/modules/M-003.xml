@@ -1,0 +1,59 @@
+<M-003 NAME="IdentityAccess" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Authenticate internal and client users and enforce role, tenant, row and field authorization on every server operation.</purpose>
+  <path>packages/domain/src/identity/index.ts</path>
+  <source-path>packages/domain/src/identity/index.ts</source-path>
+  <test-path>packages/domain/src/identity/index.test.ts</test-path>
+  <depends>M-002</depends>
+  <verification-ref>V-M-003</verification-ref>
+
+  <annotations>
+    <symbol-createIdentityAccess PURPOSE="Compose authentication, sessions, policy and DTO projection from injected ports." />
+    <symbol-authenticate PURPOSE="Verify Argon2id credentials with uniform work and generic failures." />
+    <symbol-SessionService PURPOSE="Issue, rotate, revoke and validate hashed server-side sessions and CSRF tokens." />
+    <symbol-PolicyEngine PURPOSE="Apply default-deny RBAC plus tenant, project, role-scope and curator policy." />
+    <symbol-projectApiDto PURPOSE="Project API-safe fields with Unicode-aware sensitive-data redaction." />
+  </annotations>
+
+  <contract>
+    <purpose>Authenticate internal and client users and enforce role, tenant, row and field authorization on every server operation.</purpose>
+    <inputs>
+      <param name="credentials" type="LoginInput" description="Internal/client kind, employer, login and password." />
+      <param name="session" type="SessionInput" description="Bearer token, optional CSRF token, requested permission and resource scope." />
+      <param name="data" type="unknown" description="Untrusted DTO payload to project after authorization." />
+    </inputs>
+    <outputs>
+      <param name="session" type="IdentitySession" description="Revocable session DTO with bearer and CSRF tokens, never stored hashes." />
+      <param name="decision" type="AuthorizationDecision" description="Allowed or denied decision with an actionable policy reason." />
+      <param name="dto" type="unknown" description="Authorized API-safe projection with sensitive fields removed." />
+    </outputs>
+    <errors>
+      <error code="IDENTITYACCESS_INVALID_INPUT" description="Credential, session, policy or DTO input is malformed." />
+      <error code="IDENTITYACCESS_INVALID_CREDENTIALS" description="Uniform failure for unknown, disabled, wrong-password or unsupported-hash users." />
+      <error code="IDENTITYACCESS_CSRF_INVALID" description="Mutation request lacks the current valid CSRF token." />
+      <error code="IDENTITYACCESS_SESSION_EXPIRED" description="Session is expired, revoked, disabled or superseded." />
+      <error code="IDENTITYACCESS_POLICY_VIOLATION" description="Tenant, project, role-scope, permission or field policy denies the operation." />
+    </errors>
+    <invariants>
+      <invariant-1>Only Argon2id hashes are accepted and invalid login paths perform comparable dummy verification work.</invariant-1>
+      <invariant-2>Sessions store token hashes only; rotation is atomic and old bearer/CSRF replay is rejected.</invariant-2>
+      <invariant-3>Client task access is employer- and project-scoped; internal creation requires manager scope or tenant-checked administrator privilege.</invariant-3>
+      <invariant-4>Payroll, rate, tax, internal-comment, personal and secret fields are redacted across Unicode key inflections and nested structures.</invariant-4>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Use repository-fresh actor, role, permission and resource state on every authorization decision.</rule-1>
+    <rule-2>Revoke sessions on role, permission, disable or access-version changes; never trust browser actor claims.</rule-2>
+    <rule-3>Enforce responsible, executor, initiator and curator scopes with default deny for unknown permissions.</rule-3>
+    <rule-4>Emit fixed secret-free markers; never log passwords, tokens, hashes, logins or DTO payloads.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy; purpose, scope and dependencies are unchanged.</note-1>
+    <note-2>Implementation evidence: 30 Bun tests, strict typecheck, canonical verify and independent scoped review PASS.</note-2>
+    <note-3>Repository and password verifier are injected; M-007 owns server composition and future PostgreSQL adapters.</note-3>
+  </notes>
+  <CrossLink to="UC-001" relation="implements" />
+  <CrossLink to="UC-007" relation="implements" />
+  <CrossLink to="UC-017" relation="implements" />
+</M-003>

@@ -1,0 +1,28 @@
+<V-M-012 MODULE="M-012" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/infrastructure/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/infrastructure/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A system is assigned to its owning client with the correct delivery team and release-policy flag.</scenario-1>
+    <scenario-2 kind="failure">A database cannot be linked to a system owned by another client, and tampered ownership is detected on read.</scenario-2>
+    <scenario-3 kind="side-effect">Views contain only vault reference ids; raw credentials, tokens and connection strings are rejected.</scenario-3>
+    <scenario-4 kind="failure">Cross-tenant reads, client writes and non-canonical permissions fail closed without mutation.</scenario-4>
+    <scenario-5 kind="side-effect">Soft deletes refuse with dependencies and source-key upserts stay idempotent.</scenario-5>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[InfrastructureDirectory][SystemService][BLOCK_VALIDATE_OWNER]</marker-1>
+    <marker-2>[InfrastructureDirectory][MailboxService][BLOCK_RESOLVE_SECRET_REF]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secret references, credentials, logins or payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-012>

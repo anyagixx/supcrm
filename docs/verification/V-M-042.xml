@@ -1,0 +1,25 @@
+<V-M-042 MODULE="M-042" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/api/src/integrations/telegram/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/api/src/integrations/telegram/index.test.ts</check-1>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A valid start payload links the chat to the intended employee exactly once.</scenario-1>
+    <scenario-2 kind="failure">An approval callback invokes the same domain authorization and transition policy as the web UI.</scenario-2>
+    <scenario-3 kind="side-effect">A replayed Telegram update does not repeat its domain action.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[TelegramIntegration][ChatLinkService][BLOCK_LINK_CHAT]</marker-1>
+    <marker-2>[TelegramIntegration][ApprovalCommandHandler][BLOCK_APPLY_APPROVAL]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-042>

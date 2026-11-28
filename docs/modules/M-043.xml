@@ -1,0 +1,52 @@
+<M-043 NAME="TelephonyIntegration" TYPE="INTEGRATION" STATUS="done">
+  <purpose>Ingest call events, match phone numbers, deduplicate calls, store recordings and link calls to tasks.</purpose>
+  <path>apps/api/src/integrations/telephony/index.ts</path>
+  <source-path>apps/api/src/integrations/telephony/index.ts</source-path>
+  <test-path>apps/api/src/integrations/telephony/index.test.ts</test-path>
+  <depends>M-003,M-010,M-022,M-040,M-044</depends>
+  <verification-ref>V-M-043</verification-ref>
+
+  <annotations>
+    <symbol-CallIngestService PURPOSE="Public interface CallIngestService for TelephonyIntegration." />
+    <symbol-CallLinkService PURPOSE="Public interface CallLinkService for TelephonyIntegration." />
+    <symbol-RecordingService PURPOSE="Public interface RecordingService for TelephonyIntegration." />
+    <symbol-CallDeduplicator PURPOSE="Public interface CallDeduplicator for TelephonyIntegration." />
+  </annotations>
+
+  <contract>
+    <purpose>Ingest call events, match phone numbers, deduplicate calls, store recordings and link calls to tasks.</purpose>
+    <inputs>
+      <param name="command" type="validated DTO" description="Authenticated, authorized and schema-validated command." />
+      <param name="context" type="AppContext" description="Transaction, clock, policy and correlation context." />
+    </inputs>
+    <outputs>
+      <param name="result" type="typed result" description="Committed domain result or explicit typed error." />
+      <param name="evidence" type="audit/outbox evidence" description="Actionable records for verification and operations." />
+    </outputs>
+    <errors>
+      <error code="TELEPHONYINTEGRATION_INVALID_INPUT" description="Input violates schema, references or required fields." />
+      <error code="TELEPHONYINTEGRATION_POLICY_VIOLATION" description="Actor or state transition violates the approved policy." />
+    </errors>
+    <invariants>
+      <invariant-1>No unauthorized state transition or data disclosure occurs.</invariant-1>
+      <invariant-2>State, history and required outbox evidence commit atomically.</invariant-2>
+      <invariant-3>Retries do not duplicate business effects or financial movements.</invariant-3>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Deduplicate by provider call UID and preserve direction, duration and timestamps.</rule-1>
+    <rule-2>Match counterparties, contacts and client employees using normalized phone numbers.</rule-2>
+    <rule-3>Download recordings over authenticated HTTPS and store them as protected attachments.</rule-3>
+    <rule-4>Prevent one call from being attached to multiple consultation tasks.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Parity-first baseline: preserve confirmed active behavior; fixes require separate approval.</note-1>
+    <note-2>Contract refined under the approved implementation policy to the injected-port API and expanded typed error surface; purpose, scope, dependencies and architecture are unchanged.</note-2>
+    <note-3>Dump evidence: Document.ТелефонныйЗвонок and the ПростыеЗвонки call-history register supply the call fields, direction encoding (0 incoming, 1 outgoing), whole-second duration and recording attachment type; there is no telephone-call catalog and no Telegram call notification in the dump.</note-3>
+    <note-4>A call links to at most one consultation task through the M-022 port; recordings are opaque M-044 attachments and clients are denied every call surface.</note-4>
+    <note-5>Deferred: real provider, CDR and recording adapters, webhook signature verification, scheduled recording fetch, the unknown-caller report, 1C numbering, data migration and fully atomic reassignment.</note-5>
+  </notes>
+  <CrossLink to="UC-015" relation="implements" />
+</M-043>

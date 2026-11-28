@@ -1,0 +1,26 @@
+<V-M-001 MODULE="M-001" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/runtime/src/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/runtime/src/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A valid environment creates an app context with explicit runtime metadata.</scenario-1>
+    <scenario-2 kind="failure">Missing DATABASE_URL, an invalid present secret reference, documented placeholders or unsafe production TLS settings fail with actionable typed errors; absent optional secret references are allowed.</scenario-2>
+    <scenario-3 kind="side-effect">Serialized public configuration and AppContext contain no server-only environment values or secret references.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[RuntimeTooling][loadRuntimeConfig][BLOCK_VALIDATE_ENV]</marker-1>
+    <marker-2>[RuntimeTooling][createAppContext][BLOCK_CREATE_CONTEXT]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors, literal marker strings, immutable outputs and observable secret boundaries.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-001>

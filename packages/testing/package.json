@@ -1,0 +1,17 @@
+{
+  "name": "@sup/testing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./parity": {
+      "types": "./src/parity/index.ts",
+      "import": "./src/parity/index.ts"
+    }
+  },
+  "dependencies": {
+    "@sup/data": "workspace:*",
+    "@sup/domain": "workspace:*",
+    "@sup/migration": "workspace:*"
+  }
+}

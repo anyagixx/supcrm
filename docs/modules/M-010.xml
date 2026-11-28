@@ -1,0 +1,61 @@
+<M-010 NAME="ClientDirectory" TYPE="DATA_LAYER" STATUS="done">
+  <purpose>Manage counterparties, organizations, contacts, client employees and their ownership relationships.</purpose>
+  <path>packages/data/src/clients/index.ts</path>
+  <source-path>packages/data/src/clients/index.ts</source-path>
+  <test-path>packages/data/src/clients/index.test.ts</test-path>
+  <depends>M-002,M-003,M-014</depends>
+  <verification-ref>V-M-010</verification-ref>
+
+  <annotations>
+    <symbol-createClientDirectory PURPOSE="Compose counterparty, organization, contact and client-employee services over injected ports." />
+    <symbol-createCounterpartyBundle PURPOSE="Create counterparty plus contacts and client employees in one transaction." />
+    <symbol-deleteCounterparty PURPOSE="Soft-delete a counterparty or refuse with the active dependency list." />
+    <symbol-projectContact PURPOSE="Project contact/client-employee views with field-level tax-id and personal-data withholding." />
+    <symbol-assertCounterpartyAccess PURPOSE="Enforce tenant, ownership and actor-kind access before any read or write." />
+  </annotations>
+
+  <contract>
+    <purpose>Manage counterparties, organizations, contacts, client employees and their ownership relationships.</purpose>
+    <inputs>
+      <param name="actor" type="ClientDirectoryActor" description="Authenticated actor with canonical M-003 roles and the 13 canonical permissions only." />
+      <param name="command" type="CounterpartyCreateInput|OrganizationInput|ContactInput|ClientEmployeeInput" description="Tenant, hierarchy, ownership, source code/number/UUID and typed dump-derived fields." />
+      <param name="version" type="bigint" description="Expected optimistic version for updates and soft deletion." />
+    </inputs>
+    <outputs>
+      <param name="record" type="Counterparty|Organization|Contact|ClientEmployee" description="Committed versioned record with source traceability." />
+      <param name="view" type="CounterpartyView|ContactView|ClientEmployeeView" description="Permission-projected view with redactedFields naming withheld fields." />
+      <param name="dependencies" type="readonly string[]" description="Active owned records blocking a soft delete." />
+    </outputs>
+    <errors>
+      <error code="CLIENTDIRECTORY_INVALID_INPUT" description="Malformed fields, hierarchy cycle, duplicate source code or unknown parent." />
+      <error code="CLIENTDIRECTORY_POLICY_VIOLATION" description="Tenant, ownership, actor-kind, role-operation or non-canonical permission denial." />
+      <error code="CLIENTDIRECTORY_NOT_FOUND" description="Unknown counterparty, organization, contact or client employee." />
+      <error code="CLIENTDIRECTORY_DEPENDENCY_EXISTS" description="Soft delete refused because active owned records remain." />
+      <error code="CLIENTDIRECTORY_VERSION_CONFLICT" description="Expected version no longer matches the committed record." />
+      <error code="CLIENTDIRECTORY_TRANSACTION_FAILED" description="The bundle transaction failed and every staged record was discarded." />
+    </errors>
+    <invariants>
+      <invariant-1>Counterparties, contacts and client employees are tenant- and ownership-scoped; a client never reads another counterparty or its people.</invariant-1>
+      <invariant-2>Bundle creation commits counterparty, contacts and client employees atomically or leaves no rows behind.</invariant-2>
+      <invariant-3>Tax IDs require internal kind plus canonical taxId:read; personal data is internal-only and never reaches client actors.</invariant-3>
+      <invariant-4>Soft deletion preserves deletion marks and attribution, and refuses while active owned records exist.</invariant-4>
+      <invariant-5>Only the canonical M-003 13-permission vocabulary is accepted; unknown or ad-hoc permissions fail closed.</invariant-5>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Preserve counterparty hierarchy, owners, source code/number/UUID and the dump-derived counterparty/organization/contact fields.</rule-1>
+    <rule-2>Scope client employees and contacts to their owning counterparty; organizations require a counterparty owner.</rule-2>
+    <rule-3>Protect tax IDs, passport data, phone numbers and legal addresses with field-level authorization.</rule-3>
+    <rule-4>Use soft deletion and prevent orphaned owned records.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy to the actual injected-port service; purpose, scope, dependencies and architecture are unchanged.</note-1>
+    <note-2>Dump evidence: Контрагенты is hierarchical with CodeLength 9; Организации has an empty Owners list, so a counterparty owner is required by this module and must be attached during migration.</note-2>
+    <note-3>M-003 primitives are mirrored, not imported, to avoid a data→domain package cycle; the canonical permission vocabulary is asserted exactly.</note-3>
+    <note-4>Implementation evidence: 15 Bun tests, strict typecheck, canonical verify and permission-vocabulary remediation.</note-4>
+  </notes>
+  <CrossLink to="UC-002" relation="implements" />
+  <CrossLink to="UC-007" relation="implements" />
+</M-010>

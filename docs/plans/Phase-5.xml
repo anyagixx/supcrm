@@ -1,0 +1,76 @@
+<Phase-5 name="Billing payroll and ledger" status="done">
+  <goal>Implement posting/reversal, LUVr billing, payroll calculation and finance views with exact totals.</goal>
+  <scope>
+    <in-scope>Only the listed modules, their planned source/test files and controller-owned index updates.</in-scope>
+    <out-of-scope>Other phase modules, unapproved legacy fixes, production data and external secret values.</out-of-scope>
+  </scope>
+  <assumptions>
+    <assumption-1>The approved requirements, technology stack and parity-first policy remain authoritative.</assumption-1>
+    <assumption-2>Every module has a verification file before implementation begins.</assumption-2>
+    <assumption-3>Configuration metadata is evidence of structure, not proof of runtime data or permissions.</assumption-3>
+  </assumptions>
+  <dependencies>
+    <dependency-1>Task, RFC, rate, time and leave modules pass verification.</dependency-1>
+    <dependency-2>A PostgreSQL test database is available.</dependency-2>
+    <dependency-3>Phase-4 exit criteria and evidence are complete.</dependency-3>
+  </dependencies>
+
+  <step-1 module="M-030" status="done">
+    <description>Provide atomic posting, reversal, payment bridges and balance queries equivalent to SUP registers. Focus: Preserve recorder, period, dimensions, resources and independent versus recorder-subordinate semantics. Post and unpost aggregate plus ledger movements in one transaction.</description>
+    <acceptance>Posting a document creates the expected recorder-linked movements and balances. A protected unpost is rejected and leaves all state unchanged. Module checks pass.</acceptance>
+    <verification-ref>V-M-030</verification-ref>
+  </step-1>
+  <step-2 module="M-031" status="done">
+    <description>Manage LUVr documents, billing lines, dated rates, earned/billed totals and paid RFC closure. Focus: Preserve LUVr types, statuses, task/RFC/project line groups and billing dates. Calculate earned and billed values with rates effective on the document date.</description>
+    <acceptance>A LUVr totals task and RFC lines using the correct historical client rate. A billable task with zero client time blocks posting with an actionable error. Module checks pass.</acceptance>
+    <verification-ref>V-M-031</verification-ref>
+  </step-2>
+  <step-3 module="M-032" status="done">
+    <description>Calculate payslips by participation type, employee rates, bonuses, fixed allocation, partnership and vacation pay. Focus: Preserve author, executor, responsible and curator participation calculations. Apply the confirmed bonus coefficient threshold and fixed-pay allocation formula.</description>
+    <acceptance>A mixed-role payslip matches source participation rates and the bonus threshold boundary. The sum of line amounts reconciles to the declared payslip total after rounding correction. Module checks pass.</acceptance>
+    <verification-ref>V-M-032</verification-ref>
+  </step-3>
+  <step-4 module="M-033" status="done">
+    <description>Provide authorized finance queries for revenue, cost, margin, client credit, employee debit and payment status. Focus: Compare LUVr revenue with payroll cost using exact decimal totals. Expose unpaid, paid-for-closure and payment-status views by authorized role.</description>
+    <acceptance>Income and expense totals reconcile to posted ledger movements for a selected period. A manager sees permitted operational payment status but not unauthorized payroll detail. Module checks pass.</acceptance>
+    <verification-ref>V-M-033</verification-ref>
+  </step-4>
+
+  <verification-plan>
+    <verification-1>Run each module check from its canonical verification file.</verification-1>
+    <verification-2>Record command digest, evidence and any approved parity exception.</verification-2>
+    <verification-final>Phase exit: strict lint has 0 errors and 0 warnings; index/entity fields agree.</verification-final>
+  </verification-plan>
+
+  <risks>
+    <risk-1>Float arithmetic or rounding drift changes financial totals.</risk-1>
+    <risk-2>Posting side effects are not atomic with linked RFC/payment updates.</risk-2>
+  </risks>
+
+  <observability>
+    <marker-rule>Critical branches emit [Module][function][BLOCK_NAME] with correlation ID and no secrets.</marker-rule>
+    <digest-rule>Failures are compacted to .mygrace/last-failures.md for the agent loop.</digest-rule>
+  </observability>
+
+  <evidence>
+    <evidence-1>Module test output plus database/API/UI evidence appropriate to the phase.</evidence-1>
+    <evidence-2>Metadata crosswalk delta and updated graph/verification indexes.</evidence-2>
+  </evidence>
+
+  <exit-criteria>
+    <criterion-1>All listed module checks pass, including failure and side-effect scenarios.</criterion-1>
+    <criterion-2>No unapproved behavior fix, secret value or out-of-scope source change is present.</criterion-2>
+    <criterion-3>Cross-module integration and authorization checks pass for touched surfaces.</criterion-3>
+    <criterion-4>Strict lint, status and next advice are reviewed before phase completion.</criterion-4>
+  </exit-criteria>
+
+  <rollback>
+    <rollback-1>Revert phase source changes and restore the previous database migration checkpoint.</rollback-1>
+    <rollback-2>Re-run lint and touched integration checks to confirm index and state consistency.</rollback-2>
+  </rollback>
+
+  <notes>
+    <note-1>Do not read other phase contracts in bulk; use graph-index and the current module only.</note-1>
+    <note-2>Controller owns indexes; workers edit only their assigned source/test scope.</note-2>
+  </notes>
+</Phase-5>

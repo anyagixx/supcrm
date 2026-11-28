@@ -1,0 +1,28 @@
+<V-M-010 MODULE="M-010" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/data/src/clients/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/data/src/clients/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A manager creates a counterparty with contacts and a client employee under one transaction.</scenario-1>
+    <scenario-2 kind="failure">A client user cannot read another counterparty or its employees and contacts.</scenario-2>
+    <scenario-3 kind="side-effect">Deleting a counterparty with active owned records is refused with a dependency list, and an injected failure rolls the bundle back.</scenario-3>
+    <scenario-4 kind="failure">Tax IDs require internal kind plus canonical taxId:read; personal data never reaches clients; ad-hoc permissions fail closed.</scenario-4>
+    <scenario-5 kind="side-effect">Version conflicts, duplicate source codes and hierarchy cycles are rejected without mutating state.</scenario-5>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ClientDirectory][ClientService][BLOCK_VALIDATE_OWNER]</marker-1>
+    <marker-2>[ClientDirectory][ContactService][BLOCK_REDACT_FIELDS]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets, tax IDs, passport data or contact payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-010>

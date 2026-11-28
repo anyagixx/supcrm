@@ -1,0 +1,68 @@
+<M-012 NAME="InfrastructureDirectory" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Manage client systems, databases, servers, services, cloud accounts and mailbox configuration with secret references.</purpose>
+  <path>packages/domain/src/infrastructure/index.ts</path>
+  <source-path>packages/domain/src/infrastructure/index.ts</source-path>
+  <test-path>packages/domain/src/infrastructure/index.test.ts</test-path>
+  <depends>M-002,M-003,M-010,M-014</depends>
+  <verification-ref>V-M-012</verification-ref>
+
+  <annotations>
+    <symbol-createInfrastructureDirectory PURPOSE="Compose system, database, server, service, cloud-account and mailbox services over injected ports." />
+    <symbol-createSystemService PURPOSE="Create a client-owned system with hierarchy, delivery-team assignments and a release-policy flag." />
+    <symbol-createDatabaseService PURPOSE="Create a database bound to its system and the same owning client." />
+    <symbol-resolveSecretReference PURPOSE="Validate vault reference grammar and reject raw credential values." />
+    <symbol-projectClientSystem PURPOSE="Project system views exposing secret reference ids only with redactedFields." />
+    <symbol-projectMailbox PURPOSE="Project mailbox views with credential references replaced by ids." />
+  </annotations>
+
+  <contract>
+    <purpose>Manage client systems, databases, servers, services, cloud accounts and mailbox configuration with secret references.</purpose>
+    <inputs>
+      <param name="actor" type="InfrastructureActor" description="Authenticated actor with canonical M-003 roles and the 13 canonical permissions only." />
+      <param name="command" type="SystemInput|DatabaseInput|ServerInput|ServiceInput|CloudAccountInput|MailboxInput" description="Tenant, ownership, dump-derived attributes, assignments and vault secret references." />
+      <param name="secretRef" type="string" description="Opaque vault:// reference; raw passwords, tokens and connection strings are rejected." />
+    </inputs>
+    <outputs>
+      <param name="record" type="SystemRecord|DatabaseRecord|ServerRecord|ServiceRecord|CloudAccountRecord|MailboxRecord" description="Committed versioned record with source traceability." />
+      <param name="view" type="InfrastructureView" description="Projection that exposes secret reference ids only and lists withheld fields." />
+      <param name="dependencies" type="readonly string[]" description="Linked records blocking a soft delete." />
+    </outputs>
+    <errors>
+      <error code="INFRASTRUCTUREDIRECTORY_INVALID_INPUT" description="Malformed fields, unsupported enum value or hierarchy cycle." />
+      <error code="INFRASTRUCTUREDIRECTORY_DUPLICATE_SOURCE_KEY" description="Source code/UUID already identifies another record." />
+      <error code="INFRASTRUCTUREDIRECTORY_UNKNOWN_ASSIGNEE" description="Delivery-team, initiator or account assignee cannot be resolved." />
+      <error code="INFRASTRUCTUREDIRECTORY_POLICY_VIOLATION" description="Tenant, employer, actor-kind, role or non-canonical permission denial." />
+      <error code="INFRASTRUCTUREDIRECTORY_OWNERSHIP_MISMATCH" description="Database, assignment or account does not belong to the same owning client/system." />
+      <error code="INFRASTRUCTUREDIRECTORY_SECRET_VALUE_REJECTED" description="A raw credential or connection string was supplied instead of a reference." />
+      <error code="INFRASTRUCTUREDIRECTORY_SECRET_REFERENCE_INVALID" description="The vault reference grammar or scheme is invalid or unresolved." />
+      <error code="INFRASTRUCTUREDIRECTORY_NOT_FOUND" description="Unknown system, database, server, service, account or mailbox." />
+      <error code="INFRASTRUCTUREDIRECTORY_VERSION_CONFLICT" description="Expected version no longer matches the committed record." />
+      <error code="INFRASTRUCTUREDIRECTORY_DEPENDENCY_EXISTS" description="Soft delete refused because linked records remain." />
+    </errors>
+    <invariants>
+      <invariant-1>A system belongs to its owning client and keeps the delivery team on the same client.</invariant-1>
+      <invariant-2>A database belongs to exactly one system and cannot diverge from that system's client.</invariant-2>
+      <invariant-3>Only vault references are persisted and projected; credential values never enter records, views or logs.</invariant-3>
+      <invariant-4>Cross-tenant reads and client writes are denied; servers and mailboxes stay internal-only.</invariant-4>
+      <invariant-5>Upserts by source code or UUID are idempotent and do not bump versions when nothing changed.</invariant-5>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Enforce system ownership by client and database ownership by system.</rule-1>
+    <rule-2>Store only vault references for mailbox, service, server and cloud credentials.</rule-2>
+    <rule-3>Preserve release-policy, manager, programmer, analyst, initiator and curator assignments.</rule-3>
+    <rule-4>Redact all secret fields from API and React view models.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy to the actual injected-port API and typed error surface; purpose, scope and dependencies are unchanged.</note-1>
+    <note-2>Dump evidence: Системы Owners=Контрагенты, Базы Owners=Системы; Сервера, Сервисы, УчетныеЗаписиОблаков and ПочтовыеЯщики have no owners, so client linkage uses explicit references and mailbox ownership is deferred to M-041.</note-2>
+    <note-3>Системы.РелизнаяПолитика is an xs:boolean with no policy catalog in the dump, so it is modelled as a flag; Системы.ПутьКБазе requires a two-pass migration (systems, then databases, then patch).</note-3>
+    <note-4>M-003 has no infrastructure permission, so reads use canonical project:read and writes user:manage; no ad-hoc permission was invented.</note-4>
+    <note-5>Implementation evidence: 47 Bun tests, strict typecheck, canonical verify and independent review remediation.</note-5>
+    <note-6>Системы is hierarchical (HierarchyFoldersAndItems level 2), so systems carry isFolder/parentId; Базы.ДатаПоследнейЗаливкиДанныхВБазу is required on create; source keys index both code and UUID shapes.</note-6>
+  </notes>
+  <CrossLink to="UC-002" relation="implements" />
+  <CrossLink to="UC-004" relation="implements" />
+</M-012>

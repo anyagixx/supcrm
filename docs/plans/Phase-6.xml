@@ -1,0 +1,81 @@
+<Phase-6 name="Files notifications and integrations" status="done">
+  <goal>Add protected files/rich text/search, notification routing, mail, Telegram and telephony adapters.</goal>
+  <scope>
+    <in-scope>Only the listed modules, their planned source/test files and controller-owned index updates.</in-scope>
+    <out-of-scope>Other phase modules, unapproved legacy fixes, production data and external secret values.</out-of-scope>
+  </scope>
+  <assumptions>
+    <assumption-1>The approved requirements, technology stack and parity-first policy remain authoritative.</assumption-1>
+    <assumption-2>Every module has a verification file before implementation begins.</assumption-2>
+    <assumption-3>Configuration metadata is evidence of structure, not proof of runtime data or permissions.</assumption-3>
+  </assumptions>
+  <dependencies>
+    <dependency-1>Core collaboration and job/outbox primitives are available.</dependency-1>
+    <dependency-2>Integration credentials are supplied through server-side secret references.</dependency-2>
+    <dependency-3>Phase-5 exit criteria and evidence are complete.</dependency-3>
+  </dependencies>
+
+  <step-1 module="M-044" status="done">
+    <description>Store attachments, sanitize rich text, extract images and provide permission-aware full-text search. Focus: Preserve owner, UUID, filename, storage method, author and deletion mark. Sanitize rich-text HTML and extract embedded images as separately authorized attachments.</description>
+    <acceptance>A rich-text comment round-trips text and images without executing embedded HTML. A user cannot download an attachment belonging to an inaccessible object. Module checks pass.</acceptance>
+    <verification-ref>V-M-044</verification-ref>
+  </step-1>
+  <step-2 module="M-040" status="done">
+    <description>Route task, RFC, comment, billing, payroll and leave notifications through a durable outbox. Focus: Select recipients by participation role, status preferences and relationship. Preserve email quiet-hour queuing and immediate Telegram behavior unless separately approved.</description>
+    <acceptance>A task status change queues the expected participant notifications once. Email scheduled inside quiet hours is deferred while Telegram follows the confirmed immediate path. Module checks pass.</acceptance>
+    <verification-ref>V-M-040</verification-ref>
+  </step-2>
+  <step-3 module="M-041" status="done">
+    <description>Synchronize inbound mail and send queued outbound mail through configurable SMTP, IMAP and POP3 mailboxes. Focus: Read mailbox credentials from vault references and never from browser DTOs. Turn inbound messages into correspondence documents with sanitized bodies and attachments.</description>
+    <acceptance>An inbound message creates one correspondence record with its attachments. A retried outbound message is not sent twice to the provider. Module checks pass.</acceptance>
+    <verification-ref>V-M-041</verification-ref>
+  </step-3>
+  <step-4 module="M-042" status="done">
+    <description>Link Telegram chats, poll or receive bot events, handle approvals and send media and notifications securely. Focus: Read the bot token from a server-side secret and require rotation of the exposed legacy token. Preserve start-link UUID identity binding and yes/no approval callbacks.</description>
+    <acceptance>A valid start payload links the chat to the intended employee exactly once. An approval callback invokes the same domain authorization and transition policy as the web UI. Module checks pass.</acceptance>
+    <verification-ref>V-M-042</verification-ref>
+  </step-4>
+  <step-5 module="M-043" status="done">
+    <description>Ingest call events, match phone numbers, deduplicate calls, store recordings and link calls to tasks. Focus: Deduplicate by provider call UID and preserve direction, duration and timestamps. Match counterparties, contacts and client employees using normalized phone numbers.</description>
+    <acceptance>Re-ingesting a call UID updates metadata without creating a duplicate call. A known number resolves to the permitted counterparty or contact. Module checks pass.</acceptance>
+    <verification-ref>V-M-043</verification-ref>
+  </step-5>
+
+  <verification-plan>
+    <verification-1>Run each module check from its canonical verification file.</verification-1>
+    <verification-2>Record command digest, evidence and any approved parity exception.</verification-2>
+    <verification-final>Phase exit: strict lint has 0 errors and 0 warnings; index/entity fields agree.</verification-final>
+  </verification-plan>
+
+  <risks>
+    <risk-1>Exposed legacy credentials are reused instead of rotated.</risk-1>
+    <risk-2>Provider retries duplicate messages, calls or approvals.</risk-2>
+  </risks>
+
+  <observability>
+    <marker-rule>Critical branches emit [Module][function][BLOCK_NAME] with correlation ID and no secrets.</marker-rule>
+    <digest-rule>Failures are compacted to .mygrace/last-failures.md for the agent loop.</digest-rule>
+  </observability>
+
+  <evidence>
+    <evidence-1>Module test output plus database/API/UI evidence appropriate to the phase.</evidence-1>
+    <evidence-2>Metadata crosswalk delta and updated graph/verification indexes.</evidence-2>
+  </evidence>
+
+  <exit-criteria>
+    <criterion-1>All listed module checks pass, including failure and side-effect scenarios.</criterion-1>
+    <criterion-2>No unapproved behavior fix, secret value or out-of-scope source change is present.</criterion-2>
+    <criterion-3>Cross-module integration and authorization checks pass for touched surfaces.</criterion-3>
+    <criterion-4>Strict lint, status and next advice are reviewed before phase completion.</criterion-4>
+  </exit-criteria>
+
+  <rollback>
+    <rollback-1>Revert phase source changes and restore the previous database migration checkpoint.</rollback-1>
+    <rollback-2>Re-run lint and touched integration checks to confirm index and state consistency.</rollback-2>
+  </rollback>
+
+  <notes>
+    <note-1>Do not read other phase contracts in bulk; use graph-index and the current module only.</note-1>
+    <note-2>Controller owns indexes; workers edit only their assigned source/test scope.</note-2>
+  </notes>
+</Phase-6>

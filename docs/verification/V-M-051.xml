@@ -1,0 +1,25 @@
+<V-M-051 MODULE="M-051" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/web/src/features/editors/index.test.tsx</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/web/src/features/editors/index.test.tsx</check-1>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A responsible user sees only fields and actions allowed for the current task status.</scenario-1>
+    <scenario-2 kind="failure">A client editor never receives internal comments, payroll or rate fields.</scenario-2>
+    <scenario-3 kind="side-effect">A print view matches the approved document data and layout contract.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[EntityEditors][DynamicFormSchema][BLOCK_RENDER_POLICY]</marker-1>
+    <marker-2>[EntityEditors][PrintDocumentView][BLOCK_RENDER_DOCUMENT]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-051>

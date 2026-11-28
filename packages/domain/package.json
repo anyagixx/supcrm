@@ -1,0 +1,98 @@
+{
+  "name": "@sup/domain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./identity": {
+      "types": "./src/identity/index.ts",
+      "import": "./src/identity/index.ts"
+    },
+    "./configuration": {
+      "types": "./src/configuration/index.ts",
+      "import": "./src/configuration/index.ts"
+    },
+    "./reference-data": {
+      "types": "./src/reference-data/index.ts",
+      "import": "./src/reference-data/index.ts"
+    },
+    "./workforce": {
+      "types": "./src/workforce/index.ts",
+      "import": "./src/workforce/index.ts"
+    },
+    "./infrastructure": {
+      "types": "./src/infrastructure/index.ts",
+      "import": "./src/infrastructure/index.ts"
+    },
+    "./contracts": {
+      "types": "./src/contracts/index.ts",
+      "import": "./src/contracts/index.ts"
+    },
+    "./projects": {
+      "types": "./src/projects/index.ts",
+      "import": "./src/projects/index.ts"
+    },
+    "./rfc": {
+      "types": "./src/rfc/index.ts",
+      "import": "./src/rfc/index.ts"
+    },
+    "./tasks": {
+      "types": "./src/tasks/index.ts",
+      "import": "./src/tasks/index.ts"
+    },
+    "./collaboration": {
+      "types": "./src/collaboration/index.ts",
+      "import": "./src/collaboration/index.ts"
+    },
+    "./problems": {
+      "types": "./src/problems/index.ts",
+      "import": "./src/problems/index.ts"
+    },
+    "./releases": {
+      "types": "./src/releases/index.ts",
+      "import": "./src/releases/index.ts"
+    },
+    "./time-tracking": {
+      "types": "./src/time-tracking/index.ts",
+      "import": "./src/time-tracking/index.ts"
+    },
+    "./attendance": {
+      "types": "./src/attendance/index.ts",
+      "import": "./src/attendance/index.ts"
+    },
+    "./leave": {
+      "types": "./src/leave/index.ts",
+      "import": "./src/leave/index.ts"
+    },
+    "./billing": {
+      "types": "./src/billing/index.ts",
+      "import": "./src/billing/index.ts"
+    },
+    "./payroll": {
+      "types": "./src/payroll/index.ts",
+      "import": "./src/payroll/index.ts"
+    },
+    "./finance-views": {
+      "types": "./src/finance-views/index.ts",
+      "import": "./src/finance-views/index.ts"
+    },
+    "./files": {
+      "types": "./src/files/index.ts",
+      "import": "./src/files/index.ts"
+    },
+    "./notifications": {
+      "types": "./src/notifications/index.ts",
+      "import": "./src/notifications/index.ts"
+    },
+    "./reporting": {
+      "types": "./src/reporting/index.ts",
+      "import": "./src/reporting/index.ts"
+    }
+  },
+  "dependencies": {
+    "@sup/data": "workspace:*",
+    "@sup/migration": "workspace:*",
+    "@sup/runtime": "workspace:*",
+    "argon2": "0.45.2"
+  }
+}

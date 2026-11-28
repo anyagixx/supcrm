@@ -1,0 +1,54 @@
+<M-031 NAME="TimeSheetBilling" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Manage LUVr documents, billing lines, dated rates, earned/billed totals and paid RFC closure.</purpose>
+  <path>packages/domain/src/billing/index.ts</path>
+  <source-path>packages/domain/src/billing/index.ts</source-path>
+  <test-path>packages/domain/src/billing/index.test.ts</test-path>
+  <depends>M-003,M-013,M-020,M-021,M-022,M-030</depends>
+  <verification-ref>V-M-031</verification-ref>
+
+  <annotations>
+    <symbol-TimeSheetService PURPOSE="Public interface TimeSheetService for TimeSheetBilling." />
+    <symbol-TimeSheetPostingService PURPOSE="Public interface TimeSheetPostingService for TimeSheetBilling." />
+    <symbol-BillingRateService PURPOSE="Public interface BillingRateService for TimeSheetBilling." />
+    <symbol-RfcClosureService PURPOSE="Public interface RfcClosureService for TimeSheetBilling." />
+  </annotations>
+
+  <contract>
+    <purpose>Manage LUVr documents, billing lines, dated rates, earned/billed totals and paid RFC closure.</purpose>
+    <inputs>
+      <param name="command" type="validated DTO" description="Authenticated, authorized and schema-validated command." />
+      <param name="context" type="AppContext" description="Transaction, clock, policy and correlation context." />
+    </inputs>
+    <outputs>
+      <param name="result" type="typed result" description="Committed domain result or explicit typed error." />
+      <param name="evidence" type="audit/outbox evidence" description="Actionable records for verification and operations." />
+    </outputs>
+    <errors>
+      <error code="TIMESHEETBILLING_INVALID_INPUT" description="Input violates schema, references or required fields." />
+      <error code="TIMESHEETBILLING_POLICY_VIOLATION" description="Actor or state transition violates the approved policy." />
+    </errors>
+    <invariants>
+      <invariant-1>No unauthorized state transition or data disclosure occurs.</invariant-1>
+      <invariant-2>State, history and required outbox evidence commit atomically.</invariant-2>
+      <invariant-3>Retries do not duplicate business effects or financial movements.</invariant-3>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Preserve LUVr types, statuses, task/RFC/project line groups and billing dates.</rule-1>
+    <rule-2>Calculate earned and billed values with rates effective on the document date.</rule-2>
+    <rule-3>Reject zero client time for billable non-company-error tasks and duplicate RFC lines.</rule-3>
+    <rule-4>Close linked RFCs only after a successful paid LUVr commit.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Parity-first baseline: preserve confirmed active behavior; fixes require separate approval.</note-1>
+    <note-2>Contract refined under the approved implementation policy to the injected-port API and typed error surface; purpose, scope, dependencies and architecture are unchanged.</note-2>
+    <note-3>Dump evidence: ЛистУчета posts ПотериПоЛУВР, ПотериПоЛУВРДетали and ОплатаПоRFC with the noted formulas; types and statuses come from the canonical enums; the client rate is resolved on the document date through M-013.</note-3>
+    <note-4>Posting writes ledger movements through the M-030 engine in the caller transaction and unposting removes them; a billable task with zero client time blocks posting with a typed error naming the task.</note-4>
+    <note-5>Deliberate divergences: an explicit missing-rate error replaces the legacy zero fallback, RFC closure is atomic, the zero-time guard covers both billable task tables and duplicate RFCs are refused within one document.</note-5>
+    <note-6>Deferred: 1C numbering and printing, attachments and comment journals, information-register projections, unused cloud limit columns, status-duration register, project annotation table, actor-to-employee crosswalk and production PostgreSQL adapters.</note-6>
+    <note-7>Implementation evidence: 27 Bun tests, strict typecheck, canonical verify and 765-test full regression.</note-7>
+  </notes>
+  <CrossLink to="UC-013" relation="implements" />
+</M-031>

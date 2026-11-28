@@ -1,0 +1,65 @@
+<M-011 NAME="WorkforceDirectory" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Manage employees, positions, user links, deputies, curators and notification preferences.</purpose>
+  <path>packages/domain/src/workforce/index.ts</path>
+  <source-path>packages/domain/src/workforce/index.ts</source-path>
+  <test-path>packages/domain/src/workforce/index.test.ts</test-path>
+  <depends>M-002,M-003,M-010,M-014</depends>
+  <verification-ref>V-M-011</verification-ref>
+
+  <annotations>
+    <symbol-createWorkforceDirectory PURPOSE="Compose employee, notification-preference, curator and deputy services over injected ports." />
+    <symbol-createEmployee PURPOSE="Create an employee plus default notification preferences in one transaction." />
+    <symbol-assertCanStartSession PURPOSE="Deny dismissed/deleted or stale-access-version sessions while history stays readable." />
+    <symbol-resolveCurator PURPOSE="Resolve the configured curator relation, then report any fallback explicitly." />
+    <symbol-resolveEffectiveSchedule PURPOSE="Resolve per-channel delivery windows, next eligible instant and digest time without an actor." />
+  </annotations>
+
+  <contract>
+    <purpose>Manage employees, positions, user links, deputies, curators and notification preferences.</purpose>
+    <inputs>
+      <param name="actor" type="WorkforceActor" description="Authenticated actor with canonical M-003 roles and the 13 canonical permissions only." />
+      <param name="command" type="EmployeeCreateInput|EmployeeUpdateInput|NotificationPreferenceInput" description="Tenant, hierarchy folder/item, position reference, employment status, whole-minute load, per-channel delivery windows and digest time." />
+      <param name="userRef" type="string" description="Authoritative M-003 actor id; the 1C CatalogRef link lives in sourceUserRef for the M-005 crosswalk." />
+    </inputs>
+    <outputs>
+      <param name="employee" type="EmployeeView" description="Permission-projected employee with attribution, accessVersion and redactedFields." />
+      <param name="relation" type="CuratorResolution|DeputyResolution" description="Configured relation plus an explicit fallbackApplied flag." />
+      <param name="schedule" type="EffectiveNotificationSchedule" description="Per-channel delivery windows, nextEligibleAt instant, dayOffset and digest time." />
+    </outputs>
+    <errors>
+      <error code="WORKFORCEDIRECTORY_INVALID_INPUT" description="Malformed fields, hierarchy cycle, invalid delivery window or transaction-busy." />
+      <error code="WORKFORCEDIRECTORY_POLICY_VIOLATION" description="Tenant, actor-kind, role, non-canonical permission, field-authority or stale-session denial." />
+      <error code="WORKFORCEDIRECTORY_NOT_FOUND" description="Unknown employee or notification preference; also used for cross-tenant ids to avoid an existence oracle." />
+      <error code="WORKFORCEDIRECTORY_UNKNOWN_REFERENCE" description="Unresolved position, user or mailbox reference." />
+      <error code="WORKFORCEDIRECTORY_HIERARCHY_CYCLE" description="Self-parent, descendant-parent or cross-tenant hierarchy cycle; live children block folder deletion." />
+      <error code="WORKFORCEDIRECTORY_VERSION_CONFLICT" description="Expected version no longer matches the committed record." />
+      <error code="WORKFORCEDIRECTORY_TRANSACTION_FAILED" description="The employee/preferences transaction failed and staged rows were discarded." />
+    </errors>
+    <invariants>
+      <invariant-1>Employee hierarchy rejects self, descendant and cross-tenant cycles, folders with live children cannot be deleted, and folders are not employees and never authorize.</invariant-1>
+      <invariant-2>Identity stays separate from directory data: only opaque userRef/sourceUserRef are stored, never credentials.</invariant-2>
+      <invariant-3>Dismissed or deleted employees cannot start a session, accessVersion changes deny stale live sessions, and historical attribution remains readable.</invariant-3>
+      <invariant-4>Delivery windows follow the legacy rule exactly: inside the window send now, before it send at the start, after it send at the next day's start; Telegram stays legacy-immediate.</invariant-4>
+      <invariant-5>Privileged fields (employment status, identity, relations, trainee, structure, source keys) require user:manage; planned load additionally requires payroll:read; managers may edit only non-privileged profile fields.</invariant-5>
+      <invariant-6>Only the canonical M-003 13-permission vocabulary is accepted and personal data never reaches client actors.</invariant-6>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Preserve employee hierarchy folders/items, employment status, deputy and curator relationships.</rule-1>
+    <rule-2>Resolve effective per-channel delivery windows and the next eligible send instant per employee.</rule-2>
+    <rule-3>Restrict employee PII and payroll-related visibility by role and relationship.</rule-3>
+    <rule-4>Keep user identity separate from employee directory data.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy to the actual injected-port API; purpose, scope, dependencies and architecture are unchanged.</note-1>
+    <note-2>Dump evidence: Сотрудники is HierarchyFoldersAndItems level 2 with CodeLength 9; the trainee-curator requirement comes from the source object module; planned load is stored as whole minutes and migration must convert the source two-digit unit.</note-2>
+    <note-3>ОповещениеРазВремяНач/Кон is the permitted delivery window, not quiet hours, per РасчитатьДатуВремяОтправки; managerId is an explicitly modelled relation and is not dump-derived.</note-3>
+    <note-4>Deferred dump fields and tabular sections are documented in CHANGE_SUMMARY; nothing was invented.</note-4>
+    <note-5>Implementation evidence: 39 Bun tests, strict typecheck, canonical verify and two independent review remediation rounds.</note-5>
+  </notes>
+  <CrossLink to="UC-001" relation="implements" />
+  <CrossLink to="UC-011" relation="implements" />
+  <CrossLink to="UC-012" relation="implements" />
+</M-011>

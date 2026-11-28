@@ -1,0 +1,26 @@
+<V-M-028 MODULE="M-028" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/leave/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/leave/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">An approved leave request creates the expected balance movement and notification.</scenario-1>
+    <scenario-2 kind="failure">Revoking a request reverses the appropriate movement without deleting history.</scenario-2>
+    <scenario-3 kind="side-effect">Leave days exclude weekends and holidays according to the production calendar.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[LeaveManagement][LeaveBalanceService][BLOCK_CALCULATE_BALANCE]</marker-1>
+    <marker-2>[LeaveManagement][LeaveSheetService][BLOCK_POST_LEAVE]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-028>

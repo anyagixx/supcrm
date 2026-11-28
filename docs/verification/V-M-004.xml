@@ -1,0 +1,28 @@
+<V-M-004 MODULE="M-004" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/configuration/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/configuration/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">An authorized administrator changes a setting or feature flag and commits versioned state with audit evidence.</scenario-1>
+    <scenario-2 kind="failure">An ordinary unauthorized user is denied and audited without needing audit.write; cross-tenant writes report tenant scope.</scenario-2>
+    <scenario-3 kind="side-effect">Feature and setting state plus success audit roll back together; conflict evidence survives rollback.</scenario-3>
+    <scenario-4 kind="failure">Forged audit context, mismatched action/entity pairs, invalid metadata types and invented enum values fail closed.</scenario-4>
+    <scenario-5 kind="success">Russian/English sensitive keys redact recursively and public audit queries enforce tenant and audit.read scope.</scenario-5>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ConfigurationAudit][SettingsService][BLOCK_UPDATE_SETTING]</marker-1>
+    <marker-2>[ConfigurationAudit][AuditSink][BLOCK_APPEND_EVENT]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert committed/rolled-back state, durable denial/conflict evidence, exact metadata and secret non-leakage.</note-1>
+    <note-2>No secret references, credentials, payroll values or raw payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-004>

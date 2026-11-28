@@ -1,0 +1,60 @@
+<M-007 NAME="ApiRealtime" TYPE="ENTRY_POINT" STATUS="done">
+  <purpose>Expose validated versioned HTTP APIs, OpenAPI contracts, domain errors and permission-scoped realtime events.</purpose>
+  <path>apps/api/src/api/index.ts</path>
+  <source-path>apps/api/src/api/index.ts</source-path>
+  <test-path>apps/api/src/api/index.test.ts</test-path>
+  <depends>M-002,M-003</depends>
+  <verification-ref>V-M-007</verification-ref>
+
+  <annotations>
+    <symbol-createHttpServer PURPOSE="Create the OpenAPI Hono server with validated session routes, guards, errors and SSE." />
+    <symbol-createCompositionRoot PURPOSE="Asynchronously construct and own PostgreSQL, identity, HTTP, SSE and idempotency lifecycles." />
+    <symbol-createIdempotencyMiddleware PURPOSE="Replay authenticated or pre-auth body-scoped mutations without duplicate business effects." />
+    <symbol-requireExpectedVersionMiddleware PURPOSE="Require and parse If-Match for versioned domain commands." />
+    <symbol-SseHub PURPOSE="Deliver tenant/object/read-scoped events with per-subscriber M-003 reauthorization and redaction." />
+  </annotations>
+
+  <contract>
+    <purpose>Expose validated versioned HTTP APIs, OpenAPI contracts, domain errors and permission-scoped realtime events.</purpose>
+    <inputs>
+      <param name="options" type="CreateHttpServerOptions" description="M-003 IdentityAccess, secret-free AppContext and optional logger/SSE/idempotency/readiness seams." />
+      <param name="request" type="HttpRequest" description="Bounded JSON or query input with correlation, bearer, CSRF, idempotency and optional If-Match headers." />
+      <param name="composition" type="CompositionRootOptions" description="ServerRuntimeConfig, IdentityAccess, optional PgClient/pool factory and lifecycle seams." />
+    </inputs>
+    <outputs>
+      <param name="app" type="OpenAPIHono" description="In-process HTTP app with documented routes and stable response/error envelopes." />
+      <param name="root" type="Promise&lt;ServerCompositionRoot&gt;" description="Owned server resources with idempotent async shutdown." />
+      <param name="event" type="SseEventInput" description="Authorized event delivered only to matching reauthorized subscribers." />
+    </outputs>
+    <errors>
+      <error code="APIREALTIME_INVALID_INPUT" description="Request JSON, query, header, body size or schema is invalid." />
+      <error code="APIREALTIME_UNAUTHENTICATED" description="Bearer credential is missing, malformed, expired, revoked or disabled." />
+      <error code="APIREALTIME_POLICY_VIOLATION" description="Authorization or SSE scope policy denies the request." />
+      <error code="APIREALTIME_VERSION_CONFLICT" description="If-Match does not match the current versioned domain resource." />
+      <error code="APIREALTIME_IDEMPOTENCY_CONFLICT" description="An idempotency key was reused for a different request fingerprint." />
+      <error code="APIREALTIME_STARTUP_FAILED" description="Server construction failed; details are sanitized and owned resources are closed." />
+    </errors>
+    <invariants>
+      <invariant-1>Request validation and the 65,536-byte streaming-safe login limit run before authentication or session mutation.</invariant-1>
+      <invariant-2>Login, logout and rotate are idempotent; rotate retries can replay replacement tokens after the original token is revoked.</invariant-2>
+      <invariant-3>Versioned domain commands require If-Match; session lifecycle routes explicitly have no resource version.</invariant-3>
+      <invariant-4>SSE delivery is tenant/object/read scoped and reauthorizes/projects separately for every subscriber.</invariant-4>
+      <invariant-5>Startup errors never expose connection URLs and all acquired pool/SSE/idempotency resources are awaited and closed.</invariant-5>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Return exhaustive stable API/M-003 error codes, Bearer challenges on 401 and parser-only malformed-JSON mapping.</rule-1>
+    <rule-2>Keep API DTOs separate from persistence entities and apply M-003 redaction before session/SSE responses.</rule-2>
+    <rule-3>Scope idempotency by actor for authenticated mutations and by bounded body fingerprint before login.</rule-3>
+    <rule-4>Construct PostgreSQL only at the server boundary; AppContext remains secret-free metadata.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy; createCompositionRoot is async to await failure cleanup.</note-1>
+    <note-2>Implementation evidence: 21 Bun tests, strict typecheck, canonical verify and independent scoped review PASS.</note-2>
+    <note-3>Session lifecycle routes intentionally exclude If-Match; versioned domain commands retain the guard and 409 mapping.</note-3>
+  </notes>
+  <CrossLink to="UC-001" relation="implements" />
+  <CrossLink to="UC-020" relation="implements" />
+</M-007>

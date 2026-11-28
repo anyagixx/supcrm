@@ -1,0 +1,25 @@
+<V-M-053 MODULE="M-053" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/reporting/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/reporting/index.test.ts</check-1>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Every source report has a registered query, permission policy and golden fixture.</scenario-1>
+    <scenario-2 kind="failure">Billing and finance totals match the 1C fixture for identical filtered data.</scenario-2>
+    <scenario-3 kind="side-effect">A role without report permission receives a denial rather than a hidden-but-callable endpoint.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ReportingAnalytics][ReportQueryService][BLOCK_EXECUTE_REPORT]</marker-1>
+    <marker-2>[ReportingAnalytics][ReportCatalog][BLOCK_VALIDATE_COVERAGE]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-053>

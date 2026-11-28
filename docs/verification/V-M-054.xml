@@ -1,0 +1,25 @@
+<V-M-054 MODULE="M-054" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/api/src/admin/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/api/src/admin/index.test.ts</check-1>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">An administrator can explain why a user has access to a specific record.</scenario-1>
+    <scenario-2 kind="failure">A manual job rerun is audited and remains idempotent.</scenario-2>
+    <scenario-3 kind="side-effect">A restore rehearsal recovers the agreed dataset and passes integrity checks.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[AdminOperations][AccessReportService][BLOCK_EXPLAIN_ACCESS]</marker-1>
+    <marker-2>[AdminOperations][BackupRestoreService][BLOCK_VERIFY_RESTORE]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-054>

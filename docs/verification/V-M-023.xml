@@ -1,0 +1,28 @@
+<V-M-023 MODULE="M-023" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/collaboration/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/collaboration/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A client comment is visible to permitted client and internal participants but not to other clients.</scenario-1>
+    <scenario-2 kind="failure">Reading a comment records the correct actor-specific receipt exactly once, and replay is idempotent.</scenario-2>
+    <scenario-3 kind="side-effect">Editing an existing comment does not resend the new-comment notification.</scenario-3>
+    <scenario-4 kind="failure">Internal comments never reach clients, and unauthorized foreign subjects yield one identical denial without existence leaks.</scenario-4>
+    <scenario-5 kind="side-effect">Replies enforce stream/subject/parent/cycle rules; notes stay owner-isolated and reminders send/cancel idempotently.</scenario-5>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[Collaboration][CommentService][BLOCK_VALIDATE_VISIBILITY]</marker-1>
+    <marker-2>[Collaboration][ReadReceiptService][BLOCK_MARK_READ]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No comment bodies, names, identities or payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-023>

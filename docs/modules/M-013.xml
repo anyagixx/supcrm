@@ -1,0 +1,65 @@
+<M-013 NAME="ContractsRates" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Manage contracts, dated client hour rates, employee rates, partner rates and cloud pricing.</purpose>
+  <path>packages/domain/src/contracts/index.ts</path>
+  <source-path>packages/domain/src/contracts/index.ts</source-path>
+  <test-path>packages/domain/src/contracts/index.test.ts</test-path>
+  <depends>M-002,M-003,M-010,M-011,M-014</depends>
+  <verification-ref>V-M-013</verification-ref>
+
+  <annotations>
+    <symbol-createContractWithRates PURPOSE="Create a contract plus dated rates atomically in one transaction." />
+    <symbol-updateContract PURPOSE="Patch contract fields with optimistic versioning." />
+    <symbol-listContracts PURPOSE="List tenant contracts for internal actors and counterparty contracts for clients." />
+    <symbol-selectEffectiveRate PURPOSE="Select the latest rate whose effective date is not later than the business date." />
+    <symbol-calculateClientBill PURPOSE="Compute line amounts with exact decimals and one rounding point per line." />
+    <symbol-createContractsRates PURPOSE="Compose contract, client, employee and partner rate services over injected ports." />
+  </annotations>
+
+  <contract>
+    <purpose>Manage contracts, dated client hour rates, employee rates, partner rates and cloud pricing.</purpose>
+    <inputs>
+      <param name="actor" type="ContractsActor" description="Authenticated actor with canonical M-003 roles and the 13 canonical permissions only." />
+      <param name="command" type="CreateContractInput|UpdateContractInput|ClientHourRateInput|EmployeeRateInput|PartnerRateInput" description="Counterparty, description, number, type, validity dates, exact decimals, effective date and optional patch fields." />
+      <param name="businessDate" type="string" description="Explicit business date (YYYY-MM-DD); resolution never defaults to today." />
+    </inputs>
+    <outputs>
+      <param name="contract" type="ContractView" description="Versioned contract projection; clients receive no manager percentage, employee, partner or cloud values." />
+      <param name="rate" type="ClientHourRate|EmployeeRate|PartnerRate" description="Effective dated rate row with exact decimals and dump qualifiers." />
+      <param name="resolution" type="RateResolution" description="Found rate or an explicit NO_EFFECTIVE_RATE / NO_CLOUD_PRICE_ON_EFFECTIVE_RATE result." />
+    </outputs>
+    <errors>
+      <error code="CONTRACTSRATES_INVALID_INPUT" description="Malformed fields, wrong decimal scale/sign, invalid dates or missing description." />
+      <error code="CONTRACTSRATES_POLICY_VIOLATION" description="Tenant, counterparty, actor-kind, role or non-canonical permission denial." />
+      <error code="CONTRACTSRATES_NOT_FOUND" description="Unknown contract, client, employee or partner." />
+      <error code="CONTRACTSRATES_UNKNOWN_REFERENCE" description="Unresolved counterparty, employee, organization or signer reference." />
+      <error code="CONTRACTSRATES_VERSION_CONFLICT" description="Expected version no longer matches the committed contract or rate." />
+      <error code="CONTRACTSRATES_DUPLICATE_SOURCE" description="Source code/UUID already identifies another contract." />
+      <error code="CONTRACTSRATES_TRANSACTION_FAILED" description="The bundle transaction failed; typed domain errors pass through unchanged." />
+    </errors>
+    <invariants>
+      <invariant-1>Resolution keeps only rows with effectiveDate not later than the explicit business date, ordered by date, version, createdAt and id, and never falls back to today, zero or a later row.</invariant-1>
+      <invariant-2>Money and percentages use exact branded decimals; JavaScript numbers are rejected and rounding happens once per line or percentage application.</invariant-2>
+      <invariant-3>Rates are client-scoped like the legacy cost function; per-contract summaries report the contract that produced the rate.</invariant-3>
+      <invariant-4>Rate upserts are patches: omitted fields preserve stored values, explicit null clears nullable cloud costs and explicit zero writes zero.</invariant-4>
+      <invariant-5>Only the canonical M-003 13-permission vocabulary is accepted; tax IDs never grant rate visibility and clients never receive rate or margin values.</invariant-5>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Select the latest rate whose effective date is not later than the requested business date.</rule-1>
+    <rule-2>Preserve contract type, description, validity period, subscription hours and manager percentage.</rule-2>
+    <rule-3>Calculate with exact decimals and explicit rounding points.</rule-3>
+    <rule-4>Expose rates only to authorized finance, management and payroll surfaces.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy to the actual injected-port API; purpose, scope, dependencies and architecture are unchanged.</note-1>
+    <note-2>Dump evidence: Договоры Owners=Контрагенты with the СтоимостьКлиентскогоЧаса tabular section used by the active BSL MAX(Дата) rule; СтавкиСотрудников and ПартнерскаяСтавка registers supply the remaining dated rates.</note-2>
+    <note-3>Договоры.Description (75, DefaultPresentation=AsDescription) is modelled as a required validated field; the duplicate cost register, undated server cost and cloud-account fields are documented deferrals.</note-3>
+    <note-4>The legacy zero fallback for a missing rate is deliberately replaced by an explicit typed result, as required by the verification contract.</note-4>
+    <note-5>Implementation evidence: 35 Bun tests, strict typecheck, canonical verify and independent review remediation.</note-5>
+  </notes>
+  <CrossLink to="UC-002" relation="implements" />
+  <CrossLink to="UC-013" relation="implements" />
+  <CrossLink to="UC-014" relation="implements" />
+</M-013>

@@ -1,0 +1,28 @@
+<V-M-021 MODULE="M-021" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/rfc/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/rfc/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Creating an RFC from a project copies client, basis, payment mode and executors.</scenario-1>
+    <scenario-2 kind="failure">Closing an RFC with an open child task is rejected with the child list.</scenario-2>
+    <scenario-3 kind="side-effect">A non-RFC-paid RFC cannot remain in the waiting-for-payment state and Done is coerced to Closed.</scenario-3>
+    <scenario-4 kind="failure">Hour overruns, illegal transitions, billing locks, cross-tenant access and non-canonical permissions fail closed.</scenario-4>
+    <scenario-5 kind="side-effect">RFC and task status dictionaries stay distinct, history snapshots are immutable and payment registration is atomic.</scenario-5>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[RfcManagement][RfcTransitionPolicy][BLOCK_VALIDATE_STATUS]</marker-1>
+    <marker-2>[RfcManagement][RfcHoursCalculator][BLOCK_CALCULATE_HOURS]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-021>

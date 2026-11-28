@@ -1,0 +1,28 @@
+<V-M-007 MODULE="M-007" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/api/src/api/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/api/src/api/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Valid login/session/OpenAPI requests return documented DTOs, correlation IDs and security headers.</scenario-1>
+    <scenario-2 kind="failure">Malformed, oversized, unauthenticated, CSRF-invalid, unauthorized and stale-version requests fail before domain mutation.</scenario-2>
+    <scenario-3 kind="side-effect">Login/logout/rotate retries replay safely; rotate recovers replacement tokens after original-token revocation.</scenario-3>
+    <scenario-4 kind="side-effect">Two actors reuse idempotency keys independently and two same-channel subscribers receive different authorized projections.</scenario-4>
+    <scenario-5 kind="failure">Pool/startup failures are sanitized and all acquired resources are awaited and closed; downstream parse errors remain generic 500s.</scenario-5>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ApiRealtime][createHttpServer][BLOCK_VALIDATE_REQUEST]</marker-1>
+    <marker-2>[ApiRealtime][SseHub][BLOCK_PUBLISH_EVENT]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert real createHttpServer behavior, not only isolated middleware helpers.</note-1>
+    <note-2>No credentials, bearer/CSRF tokens, connection URLs or raw payloads may appear in logs.</note-2>
+  </notes>
+</V-M-007>

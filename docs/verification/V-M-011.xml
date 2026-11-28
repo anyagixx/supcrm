@@ -1,0 +1,28 @@
+<V-M-011 MODULE="M-011" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/workforce/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/workforce/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A curator or manager ancestor can view permitted trainee work while unrelated actors and fallback relations are denied.</scenario-1>
+    <scenario-2 kind="failure">A dismissed or access-version-stale employee cannot start a session but historical attribution remains intact.</scenario-2>
+    <scenario-3 kind="side-effect">Delivery windows resolve exactly as legacy: inside sends now, before sends at start, after sends at the next day's start, including overnight and overlapping windows.</scenario-3>
+    <scenario-4 kind="failure">Hierarchy cycles, privileged-field escalation, ad-hoc permissions and cross-tenant access fail closed without mutation.</scenario-4>
+    <scenario-5 kind="side-effect">Reads never open write transactions, inherited input fields cannot bypass gated writes, and all declared markers name anchored blocks.</scenario-5>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[WorkforceDirectory][CuratorResolver][BLOCK_RESOLVE_RELATION]</marker-1>
+    <marker-2>[WorkforceDirectory][NotificationPreferenceService][BLOCK_RESOLVE_CHANNELS]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No names, phones, mailboxes, telegram handles or payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-011>

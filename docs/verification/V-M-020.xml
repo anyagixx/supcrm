@@ -1,0 +1,28 @@
+<V-M-020 MODULE="M-020" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/projects/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/projects/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A project moves through approved statuses and records a history snapshot for each write.</scenario-1>
+    <scenario-2 kind="failure">A task cannot progress against a project lacking financial approval outside the placement status.</scenario-2>
+    <scenario-3 kind="side-effect">Posting forces the closed status, and reopening returns the project to work while preserving the status date.</scenario-3>
+    <scenario-4 kind="failure">Illegal transitions, posted-project writes, cross-tenant access and non-canonical permissions fail closed.</scenario-4>
+    <scenario-5 kind="side-effect">Clients receive redacted projections without budget, team or financial values.</scenario-5>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ProjectManagement][ProjectTransitionPolicy][BLOCK_VALIDATE_TRANSITION]</marker-1>
+    <marker-2>[ProjectManagement][ProjectHistoryService][BLOCK_APPEND_SNAPSHOT]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No budget, personal or payload values may appear in test logs.</note-2>
+  </notes>
+</V-M-020>

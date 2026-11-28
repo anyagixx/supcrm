@@ -1,0 +1,27 @@
+<V-M-002 MODULE="M-002" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/data/src/foundation/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/data/src/foundation/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A transaction commits aggregate, audit and outbox writes together and returns the committed result.</scenario-1>
+    <scenario-2 kind="failure">A forced query failure after all writes rolls back aggregate, audit and outbox state and preserves the domain error.</scenario-2>
+    <scenario-3 kind="side-effect">Interleaved writers produce a typed version conflict; advisory locks serialize migration runners.</scenario-3>
+    <scenario-4 kind="failure">Inexact numeric values, non-UTC timestamps, checksum drift, incomplete plans and post-commit rollback attempts are rejected or handled safely.</scenario-4>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[DatabaseFoundation][withTransaction][BLOCK_COMMIT]</marker-1>
+    <marker-2>[DatabaseFoundation][MigrationRunner][BLOCK_MIGRATE]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert observable committed/rolled-back state, typed errors, exact values and fixed secret-free markers.</note-1>
+    <note-2>No SQL parameters, credentials, payloads or raw errors may appear in test logs.</note-2>
+  </notes>
+</V-M-002>

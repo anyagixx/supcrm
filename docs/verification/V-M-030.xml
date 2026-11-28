@@ -1,0 +1,26 @@
+<V-M-030 MODULE="M-030" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/data/src/ledger/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/data/src/ledger/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Posting a document creates the expected recorder-linked movements and balances.</scenario-1>
+    <scenario-2 kind="failure">A protected unpost is rejected and leaves all state unchanged.</scenario-2>
+    <scenario-3 kind="side-effect">Reversing a posted document restores the prior balance while preserving audit history.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[LedgerEngine][PostingService][BLOCK_POST_MOVEMENTS]</marker-1>
+    <marker-2>[LedgerEngine][ReversalService][BLOCK_REVERSE_POSTING]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-030>

@@ -1,0 +1,26 @@
+<V-M-025 MODULE="M-025" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/releases/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/releases/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A development task for a release-policy system cannot leave placement without a release.</scenario-1>
+    <scenario-2 kind="failure">Moving a task between releases appends history without erasing prior assignments.</scenario-2>
+    <scenario-3 kind="side-effect">A production release is unavailable for new assignment.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ReleaseManagement][ReleasePolicyService][BLOCK_REQUIRE_RELEASE]</marker-1>
+    <marker-2>[ReleaseManagement][ReleaseHistoryService][BLOCK_APPEND_HISTORY]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-025>

@@ -1,0 +1,54 @@
+<M-001 NAME="RuntimeTooling" TYPE="UTILITY" STATUS="done">
+  <purpose>Provide reproducible Bun and TypeScript monorepo tooling, configuration and CI without application behavior.</purpose>
+  <path>packages/runtime/src/index.ts</path>
+  <source-path>packages/runtime/src/index.ts</source-path>
+  <test-path>packages/runtime/src/index.test.ts</test-path>
+  <depends></depends>
+  <verification-ref>V-M-001</verification-ref>
+
+  <annotations>
+    <symbol-loadRuntimeConfig PURPOSE="Validate server environment and return branded server/public configuration." />
+    <symbol-createPublicRuntimeConfig PURPOSE="Create an immutable public configuration that cannot carry server secrets." />
+    <symbol-createAppContext PURPOSE="Create immutable runtime metadata and correlation support without server secrets." />
+    <symbol-defineModule PURPOSE="Validate and freeze typed module descriptors with readonly dependencies." />
+  </annotations>
+
+  <contract>
+    <purpose>Provide reproducible Bun and TypeScript monorepo tooling, configuration and CI without application behavior.</purpose>
+    <inputs>
+      <param name="environment" type="RuntimeEnvironmentVariables" description="Required NODE_ENV, LOG_LEVEL, BUSINESS_TIME_ZONE and DATABASE_URL plus optional secret references." />
+      <param name="publicInput" type="PublicRuntimeConfigInput" description="Only environment, logLevel and businessTimeZone are accepted." />
+      <param name="descriptor" type="ModuleDescriptor" description="Module id, name, purpose and dependency ids." />
+    </inputs>
+    <outputs>
+      <param name="serverConfig" type="ServerRuntimeConfig" description="Validated server-only configuration with a secret-free publicConfig." />
+      <param name="publicConfig" type="PublicRuntimeConfig" description="Frozen branded configuration containing no database URL or secret reference." />
+      <param name="context" type="AppContext" description="Frozen public runtime metadata, versions, timezone and correlation support." />
+      <param name="module" type="ModuleDescriptor" description="Frozen descriptor with readonly dependencies." />
+    </outputs>
+    <errors>
+      <error code="RUNTIMETOOLING_INVALID_INPUT" description="Required configuration or descriptor input is missing, malformed or unsafe." />
+      <error code="RUNTIMETOOLING_POLICY_VIOLATION" description="Production configuration violates local-host, placeholder, TLS or debug-logging policy." />
+    </errors>
+    <invariants>
+      <invariant-1>Public configuration and AppContext never contain DATABASE_URL, passwords, tokens or secret references.</invariant-1>
+      <invariant-2>Invalid or unsafe production configuration fails before an AppContext can be created.</invariant-2>
+      <invariant-3>Returned configuration, context and module descriptors are immutable and dependency lists are readonly.</invariant-3>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Validate required environment values and reject documented placeholders and malformed URLs; production also rejects duplicate TLS parameters.</rule-1>
+    <rule-2>Production rejects local database hosts, placeholder credentials, disabled TLS and debug logging.</rule-2>
+    <rule-3>Public configuration is reconstructed from an allowlist and never derived by serializing server configuration.</rule-3>
+    <rule-4>Dependencies, Bun version, CI actions and MyGRACE CLI source are pinned in the lockfile and CI.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy to match the actual utility API; purpose, scope and dependencies are unchanged.</note-1>
+    <note-2>Implementation evidence: 14 Bun tests, strict typecheck, canonical MyGRACE verify and scoped review fixes.</note-2>
+    <note-3>MyGRACE CLI is a locked workspace devDependency; no global or secret-bearing install is required.</note-3>
+  </notes>
+  <CrossLink to="UC-017" relation="implements" />
+  <CrossLink to="UC-020" relation="implements" />
+</M-001>

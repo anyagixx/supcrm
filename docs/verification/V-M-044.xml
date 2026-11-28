@@ -1,0 +1,26 @@
+<V-M-044 MODULE="M-044" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/files/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/files/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A rich-text comment round-trips text and images without executing embedded HTML.</scenario-1>
+    <scenario-2 kind="failure">A user cannot download an attachment belonging to an inaccessible object.</scenario-2>
+    <scenario-3 kind="side-effect">Search returns only objects the current user may read.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[FilesRichTextSearch][RichTextService][BLOCK_SANITIZE_HTML]</marker-1>
+    <marker-2>[FilesRichTextSearch][FileDownloadService][BLOCK_AUTHORIZE_DOWNLOAD]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-044>

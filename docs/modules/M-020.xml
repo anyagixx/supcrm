@@ -1,0 +1,64 @@
+<M-020 NAME="ProjectManagement" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Manage project lifecycle, financial approval, budget, teams, systems and timeline projections.</purpose>
+  <path>packages/domain/src/projects/index.ts</path>
+  <source-path>packages/domain/src/projects/index.ts</source-path>
+  <test-path>packages/domain/src/projects/index.test.ts</test-path>
+  <depends>M-003,M-010,M-011,M-013</depends>
+  <verification-ref>V-M-020</verification-ref>
+
+  <annotations>
+    <symbol-createProjectManagement PURPOSE="Compose project, transition, timeline and history services over injected ports." />
+    <symbol-createProjectTransitionPolicy PURPOSE="Evaluate legal status transitions, posting-as-closed and reopen rules." />
+    <symbol-checkTaskWorkEligibility PURPOSE="Report whether task work is financially eligible or placement-status exempt." />
+    <symbol-appendProjectSnapshot PURPOSE="Append an immutable revision snapshot inside the project write transaction." />
+    <symbol-getProjectTimeline PURPOSE="Project timeline dates from the recorded status, required and signing fields." />
+  </annotations>
+
+  <contract>
+    <purpose>Manage project lifecycle, financial approval, budget, teams, systems and timeline projections.</purpose>
+    <inputs>
+      <param name="actor" type="ProjectsActor" description="Authenticated actor with canonical M-003 roles and the 13 canonical permissions only." />
+      <param name="command" type="CreateProjectInput|UpdateProjectInput|ProjectStatusCommand|ProjectApprovalCommand" description="Client counterparty, canonical status, financial approval, exact budget hours, executors, systems and timeline dates." />
+      <param name="expectedVersion" type="bigint" description="Optimistic version for updates, status changes, closing and deletion." />
+    </inputs>
+    <outputs>
+      <param name="project" type="ProjectView" description="Permission-projected project; clients receive no budget, team, financial or internal fields." />
+      <param name="revision" type="ProjectHistoryEntry" description="Immutable before/after snapshot with actor, timestamp and version for every write." />
+      <param name="eligibility" type="TaskWorkEligibility" description="Financial approval granted, placement-status exempt, or financial approval required." />
+    </outputs>
+    <errors>
+      <error code="PROJECTMANAGEMENT_INVALID_INPUT" description="Malformed fields, invalid decimal scale or invalid date ordering." />
+      <error code="PROJECTMANAGEMENT_POLICY_VIOLATION" description="Tenant, counterparty, actor-kind, role, field-authority or non-canonical permission denial." />
+      <error code="PROJECTMANAGEMENT_INVALID_TRANSITION" description="Status change violates the posting-as-closed, reopen or posted-lock rule." />
+      <error code="PROJECTMANAGEMENT_NOT_FOUND" description="Unknown project, also used for cross-tenant ids." />
+      <error code="PROJECTMANAGEMENT_UNKNOWN_REFERENCE" description="Unresolved counterparty, contract, employee, system or organization reference." />
+      <error code="PROJECTMANAGEMENT_VERSION_CONFLICT" description="Expected version no longer matches the committed project." />
+      <error code="PROJECTMANAGEMENT_DUPLICATE_SOURCE" description="Source number/UUID already identifies another project." />
+      <error code="PROJECTMANAGEMENT_TRANSACTION_FAILED" description="The project and history transaction failed and staged rows were discarded." />
+    </errors>
+    <invariants>
+      <invariant-1>Status is always one of the canonical seven СтатусыПроекта values; consumed statuses force closed and posting forces Закрыт with the status date.</invariant-1>
+      <invariant-2>Posted projects are read-only until explicitly reopened to ВРаботе, mirroring the source object module.</invariant-2>
+      <invariant-3>Every write appends exactly one immutable history snapshot atomically with the project row.</invariant-3>
+      <invariant-4>Task work outside the placement status requires recorded financial approval; the module reports eligibility instead of embedding task logic.</invariant-4>
+      <invariant-5>Only the canonical M-003 13-permission vocabulary is accepted; clients see only their own counterparty, non-internal projects with redacted fields.</invariant-5>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Preserve the seven project statuses and posted-as-closed semantics.</rule-1>
+    <rule-2>Require financial approval before task work outside placement status.</rule-2>
+    <rule-3>Derive the team from the responsible, initiator and executor links plus linked systems' role attributes.</rule-3>
+    <rule-4>Record a history snapshot for every write with actor, timestamp and version.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy to the actual injected-port API and typed error surface; purpose, scope, dependencies and architecture are unchanged.</note-1>
+    <note-2>Dump correction: projects are Document.Проект, not a catalog, with Posting=Deny and real-time posting; СтатусыПроекта has exactly seven values mirrored from M-014; ПроектИстория is the history register.</note-2>
+    <note-3>Deferred dump material: standard document date (modelled as createdAt/updatedAt), tabular line numbers, automatic 1C numbering, print/report artifacts, attachments and comment journals.</note-3>
+    <note-4>The actor-to-employee port is not invented here; responsible/author defaults must be supplied by the composition root.</note-4>
+    <note-5>Implementation evidence: 31 Bun tests, strict typecheck, canonical verify and full-suite regression.</note-5>
+  </notes>
+  <CrossLink to="UC-002" relation="implements" />
+  <CrossLink to="UC-005" relation="implements" />
+</M-020>

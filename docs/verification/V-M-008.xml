@@ -1,0 +1,29 @@
+<V-M-008 MODULE="M-008" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/web/src/shell/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/web/src/shell/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Each canonical role lands on its correct workspace with only server-effective permitted navigation.</scenario-1>
+    <scenario-2 kind="failure">Denied routes render 403, unknown routes 404 and no-access/unauthenticated visits render explicit states without leaking navigation.</scenario-2>
+    <scenario-3 kind="side-effect">Keyboard-only users skip content, operate notifications and use primary actions with visible focus and Escape-closing disclosures.</scenario-3>
+    <scenario-4 kind="side-effect">A narrow viewport keeps the mobile navigation, notification panel geometry and long labels usable without horizontal loss.</scenario-4>
+    <scenario-5 kind="failure">Invented permissions, role/kind mismatches and client DTOs with internal permissions fail closed.</scenario-5>
+    <scenario-6 kind="side-effect">The shell render marker is emitted for every authorized route change and audit markers stay payload-free.</scenario-6>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[AppShell][PermissionGate][BLOCK_CHECK_ROUTE]</marker-1>
+    <marker-2>[AppShell][AppRoutes][BLOCK_RENDER_SHELL]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert observable access, focus and responsive behavior rather than snapshots alone.</note-1>
+    <note-2>No tokens, credentials or raw actor/payroll payloads may appear in logs or Web Storage.</note-2>
+  </notes>
+</V-M-008>

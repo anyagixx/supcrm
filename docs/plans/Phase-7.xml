@@ -1,0 +1,71 @@
+<Phase-7 name="Workbenches editors and client portal" status="done">
+  <goal>Deliver role-specific React workspaces, tabbed editors, print views and the isolated client portal.</goal>
+  <scope>
+    <in-scope>Only the listed modules, their planned source/test files and controller-owned index updates.</in-scope>
+    <out-of-scope>Other phase modules, unapproved legacy fixes, production data and external secret values.</out-of-scope>
+  </scope>
+  <assumptions>
+    <assumption-1>The approved requirements, technology stack and parity-first policy remain authoritative.</assumption-1>
+    <assumption-2>Every module has a verification file before implementation begins.</assumption-2>
+    <assumption-3>Configuration metadata is evidence of structure, not proof of runtime data or permissions.</assumption-3>
+  </assumptions>
+  <dependencies>
+    <dependency-1>Domain APIs and policies for all editor surfaces are verified.</dependency-1>
+    <dependency-2>Authorization DTO redaction is enforced server-side.</dependency-2>
+    <dependency-3>Phase-6 exit criteria and evidence are complete.</dependency-3>
+  </dependencies>
+
+  <step-1 module="M-050" status="done">
+    <description>Provide role-specific dashboards, task grids, eleven-column Kanban, Gantt and KPI cards. Focus: Apply Developer → Manager → Client → First-line form precedence deliberately. Preserve grouped developer status filters and manager Kanban order.</description>
+    <acceptance>A manager drags a task to an allowed Kanban column and the server commits the transition. A developer sees grouped status filters with current-executor default scope. Module checks pass.</acceptance>
+    <verification-ref>V-M-050</verification-ref>
+  </step-1>
+  <step-2 module="M-051" status="done">
+    <description>Provide tabbed project, RFC, task, finance and workforce editors with dynamic fields, history and print views. Focus: Drive field visibility, requiredness and editability from server-provided policy. Provide main, comments, files, history, work, release and related-document tabs as appropriate.</description>
+    <acceptance>A responsible user sees only fields and actions allowed for the current task status. A client editor never receives internal comments, payroll or rate fields. Module checks pass.</acceptance>
+    <verification-ref>V-M-051</verification-ref>
+  </step-2>
+  <step-3 module="M-052" status="done">
+    <description>Provide the client workspace for projects, RFCs, problems, tasks, LUVr documents and client comments. Focus: Derive client scope from the authenticated user employer and permitted client employee. Expose Projects, RFC, Problems and LUVr workspaces with master-detail task navigation.</description>
+    <acceptance>A client sees only its own projects, RFCs, tasks and LUVr documents. A new client task uses employer scope and client-employee author/initiator defaults. Module checks pass.</acceptance>
+    <verification-ref>V-M-052</verification-ref>
+  </step-3>
+
+  <verification-plan>
+    <verification-1>Run each module check from its canonical verification file.</verification-1>
+    <verification-2>Record command digest, evidence and any approved parity exception.</verification-2>
+    <verification-final>Phase exit: strict lint has 0 errors and 0 warnings; index/entity fields agree.</verification-final>
+  </verification-plan>
+
+  <risks>
+    <risk-1>Hidden UI controls are mistaken for security.</risk-1>
+    <risk-2>Role precedence and client field visibility differ from the approved policy.</risk-2>
+  </risks>
+
+  <observability>
+    <marker-rule>Critical branches emit [Module][function][BLOCK_NAME] with correlation ID and no secrets.</marker-rule>
+    <digest-rule>Failures are compacted to .mygrace/last-failures.md for the agent loop.</digest-rule>
+  </observability>
+
+  <evidence>
+    <evidence-1>Module test output plus database/API/UI evidence appropriate to the phase.</evidence-1>
+    <evidence-2>Metadata crosswalk delta and updated graph/verification indexes.</evidence-2>
+  </evidence>
+
+  <exit-criteria>
+    <criterion-1>All listed module checks pass, including failure and side-effect scenarios.</criterion-1>
+    <criterion-2>No unapproved behavior fix, secret value or out-of-scope source change is present.</criterion-2>
+    <criterion-3>Cross-module integration and authorization checks pass for touched surfaces.</criterion-3>
+    <criterion-4>Strict lint, status and next advice are reviewed before phase completion.</criterion-4>
+  </exit-criteria>
+
+  <rollback>
+    <rollback-1>Revert phase source changes and restore the previous database migration checkpoint.</rollback-1>
+    <rollback-2>Re-run lint and touched integration checks to confirm index and state consistency.</rollback-2>
+  </rollback>
+
+  <notes>
+    <note-1>Do not read other phase contracts in bulk; use graph-index and the current module only.</note-1>
+    <note-2>Controller owns indexes; workers edit only their assigned source/test scope.</note-2>
+  </notes>
+</Phase-7>

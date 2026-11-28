@@ -1,0 +1,25 @@
+<V-M-057 MODULE="M-057" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/api/src/deployment/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/api/src/deployment/index.test.ts</check-1>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A staging cutover completes with all smoke checks and reconciliation totals passing.</scenario-1>
+    <scenario-2 kind="failure">A failed health check triggers the documented rollback without data divergence.</scenario-2>
+    <scenario-3 kind="side-effect">Production credentials are provisioned from the secret store and never embedded in artifacts.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[DeploymentCutover][CutoverRunbook][BLOCK_VERIFY_READINESS]</marker-1>
+    <marker-2>[DeploymentCutover][RollbackService][BLOCK_RESTORE_CHECKPOINT]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-057>

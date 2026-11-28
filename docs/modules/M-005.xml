@@ -1,0 +1,57 @@
+<M-005 NAME="MetadataCrosswalk" TYPE="UTILITY" STATUS="done">
+  <purpose>Parse the 1C configuration dump and produce a complete traceable crosswalk from every metadata object to the web replacement.</purpose>
+  <path>packages/migration/src/metadata-crosswalk/index.ts</path>
+  <source-path>packages/migration/src/metadata-crosswalk/index.ts</source-path>
+  <test-path>packages/migration/src/metadata-crosswalk/index.test.ts</test-path>
+  <depends>M-001</depends>
+  <verification-ref>V-M-005</verification-ref>
+
+  <annotations>
+    <symbol-parseSupDump PURPOSE="Parse exactly 621 direct metadata records and configuration identity." />
+    <symbol-buildCoverageManifest PURPOSE="Apply approved first-match rules and validate target graph modules." />
+    <symbol-validateCrosswalk PURPOSE="Enforce complete coverage, exact rule ownership and strict schema boundaries." />
+    <symbol-serializeCoverageManifest PURPOSE="Canonicalize an allowlisted projection with stable ordering and summary." />
+    <symbol-buildSecretReferenceSidecar PURPOSE="Emit opaque secret references only in a restricted sidecar." />
+  </annotations>
+
+  <contract>
+    <purpose>Parse the 1C configuration dump and produce a complete traceable crosswalk from every metadata object to the web replacement.</purpose>
+    <inputs>
+      <param name="configDumpXml" type="string" description="ConfigDumpInfo.xml text containing direct and nested metadata names." />
+      <param name="configurationXml" type="string" description="Configuration.xml text providing SUP identity and version." />
+      <param name="graphIndexXml" type="string" description="Governed module index used to validate target module ids." />
+      <param name="manifest" type="MetadataCrosswalkManifest" description="Candidate strict-schema crosswalk to validate and canonicalize." />
+    </inputs>
+    <outputs>
+      <param name="parsed" type="ParsedSupDump" description="Exactly 621 unique direct objects plus opaque secret references." />
+      <param name="manifest" type="MetadataCrosswalkManifest" description="Deterministic classified objects with 621 total and zero unclassified entries." />
+      <param name="validation" type="MetadataCrosswalkValidation" description="Typed coverage, uniqueness, rule and schema validation evidence." />
+      <param name="sidecar" type="MetadataSecretReferenceSidecar" description="Restricted opaque-reference-only artifact with mode 0600." />
+    </outputs>
+    <errors>
+      <error code="METADATACROSSWALK_INVALID_INPUT" description="XML, count, schema, source path, rule ownership or serialization input is invalid." />
+      <error code="METADATACROSSWALK_POLICY_VIOLATION" description="An approved exclusion lacks a valid approval reference." />
+    </errors>
+    <invariants>
+      <invariant-1>Only direct ConfigVersions/Metadata children count; nested forms, attributes and modules never become objects.</invariant-1>
+      <invariant-2>Every object exactly matches an approved rule and an indexed target module.</invariant-2>
+      <invariant-3>Unknown properties and credential values cannot cross validation or serialization boundaries.</invariant-3>
+      <invariant-4>Equivalent manifests serialize byte-identically and the secret sidecar remains restricted.</invariant-4>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Classify all 621 top-level objects with zero initial approved exclusions.</rule-1>
+    <rule-2>Preserve original Russian names, UUIDs, repository-relative source paths and corrected domain ownership.</rule-2>
+    <rule-3>Fail closed for unknown Catalog/Report names, wrong targets, wrong rule ids and unsupported fields.</rule-3>
+    <rule-4>Never copy credential values; emit only deterministic opaque secret references in the 0600 sidecar.</rule-4>
+    <rule-5>Canonical serialization projects allowlisted fields, sorts objects and recomputes summary totals.</rule-5>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy; purpose, scope and dependencies are unchanged.</note-1>
+    <note-2>Generated evidence: 621 total, 0 unclassified, 0 approved exclusions and 10 opaque secret references.</note-2>
+    <note-3>Implementation evidence: 26 Bun tests, strict typecheck, canonical verify and independent scoped review PASS.</note-3>
+  </notes>
+  <CrossLink to="UC-018" relation="implements" />
+</M-005>

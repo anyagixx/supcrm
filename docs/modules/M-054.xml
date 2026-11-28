@@ -1,0 +1,52 @@
+<M-054 NAME="AdminOperations" TYPE="ENTRY_POINT" STATUS="done">
+  <purpose>Provide administration APIs and workflows for users, access, jobs, audit, imports, backup and restore.</purpose>
+  <path>apps/api/src/admin/index.ts</path>
+  <source-path>apps/api/src/admin/index.ts</source-path>
+  <test-path>apps/api/src/admin/index.test.ts</test-path>
+  <depends>M-003,M-004,M-005,M-006,M-055</depends>
+  <verification-ref>V-M-054</verification-ref>
+
+  <annotations>
+    <symbol-AdminConsoleApi PURPOSE="Public interface AdminConsoleApi for AdminOperations." />
+    <symbol-JobControlService PURPOSE="Public interface JobControlService for AdminOperations." />
+    <symbol-AccessReportService PURPOSE="Public interface AccessReportService for AdminOperations." />
+    <symbol-BackupRestoreService PURPOSE="Public interface BackupRestoreService for AdminOperations." />
+  </annotations>
+
+  <contract>
+    <purpose>Provide administration APIs and workflows for users, access, jobs, audit, imports, backup and restore.</purpose>
+    <inputs>
+      <param name="command" type="validated DTO" description="Authenticated, authorized and schema-validated command." />
+      <param name="context" type="AppContext" description="Transaction, clock, policy and correlation context." />
+    </inputs>
+    <outputs>
+      <param name="result" type="typed result" description="Committed domain result or explicit typed error." />
+      <param name="evidence" type="audit/outbox evidence" description="Actionable records for verification and operations." />
+    </outputs>
+    <errors>
+      <error code="ADMINOPERATIONS_INVALID_INPUT" description="Input violates schema, references or required fields." />
+      <error code="ADMINOPERATIONS_POLICY_VIOLATION" description="Actor or state transition violates the approved policy." />
+    </errors>
+    <invariants>
+      <invariant-1>No unauthorized state transition or data disclosure occurs.</invariant-1>
+      <invariant-2>State, history and required outbox evidence commit atomically.</invariant-2>
+      <invariant-3>Retries do not duplicate business effects or financial movements.</invariant-3>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Manage users, roles, access groups and effective-permission reports with audited changes.</rule-1>
+    <rule-2>Allow authorized job inspection, rerun and disable operations without secret disclosure.</rule-2>
+    <rule-3>Expose import batches, reconciliation reports and rollback controls.</rule-3>
+    <rule-4>Test backup and restore procedures before production cutover.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Parity-first baseline: preserve confirmed active behavior; fixes require separate approval.</note-1>
+    <note-2>Contract refined under the approved implementation policy to the actual API; purpose, scope, dependencies and architecture are unchanged, and the dependency list stays unchanged and the vault-reference reuse from M-012 is recorded here.</note-2>
+    <note-3>Dump evidence: Пользователи, ГруппыДоступа, ГруппыПользователей and the scheduled-jobs administration processor supply the user, access and job-control workflows; job enable/disable and rerun are audited and idempotent.</note-3>
+    <note-4>Deferred: external and client identities, contact data storage, hierarchical access groups, the 1C access-value graph, PostgreSQL adapters, transactional audit, RLS, real backup storage and M-007 composition wiring.</note-4>
+  </notes>
+  <CrossLink to="UC-017" relation="implements" />
+  <CrossLink to="UC-020" relation="implements" />
+</M-054>

@@ -1,0 +1,51 @@
+<M-042 NAME="TelegramIntegration" TYPE="INTEGRATION" STATUS="done">
+  <purpose>Link Telegram chats, poll or receive bot events, handle approvals and send media and notifications securely.</purpose>
+  <path>apps/api/src/integrations/telegram/index.ts</path>
+  <source-path>apps/api/src/integrations/telegram/index.ts</source-path>
+  <test-path>apps/api/src/integrations/telegram/index.test.ts</test-path>
+  <depends>M-003,M-021,M-022,M-040</depends>
+  <verification-ref>V-M-042</verification-ref>
+
+  <annotations>
+    <symbol-TelegramBotService PURPOSE="Public interface TelegramBotService for TelegramIntegration." />
+    <symbol-ApprovalCommandHandler PURPOSE="Public interface ApprovalCommandHandler for TelegramIntegration." />
+    <symbol-ChatLinkService PURPOSE="Public interface ChatLinkService for TelegramIntegration." />
+    <symbol-TelegramHistoryService PURPOSE="Public interface TelegramHistoryService for TelegramIntegration." />
+  </annotations>
+
+  <contract>
+    <purpose>Link Telegram chats, poll or receive bot events, handle approvals and send media and notifications securely.</purpose>
+    <inputs>
+      <param name="command" type="validated DTO" description="Authenticated, authorized and schema-validated command." />
+      <param name="context" type="AppContext" description="Transaction, clock, policy and correlation context." />
+    </inputs>
+    <outputs>
+      <param name="result" type="typed result" description="Committed domain result or explicit typed error." />
+      <param name="evidence" type="audit/outbox evidence" description="Actionable records for verification and operations." />
+    </outputs>
+    <errors>
+      <error code="TELEGRAMINTEGRATION_INVALID_INPUT" description="Input violates schema, references or required fields." />
+      <error code="TELEGRAMINTEGRATION_POLICY_VIOLATION" description="Actor or state transition violates the approved policy." />
+    </errors>
+    <invariants>
+      <invariant-1>No unauthorized state transition or data disclosure occurs.</invariant-1>
+      <invariant-2>State, history and required outbox evidence commit atomically.</invariant-2>
+      <invariant-3>Retries do not duplicate business effects or financial movements.</invariant-3>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Read the bot token from a server-side secret and require rotation of the exposed legacy token.</rule-1>
+    <rule-2>Preserve start-link UUID identity binding and yes/no approval callbacks.</rule-2>
+    <rule-3>Deduplicate updates and record inbound/outbound message history.</rule-3>
+    <rule-4>Default to the confirmed polling cadence unless webhook operation is explicitly approved.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Parity-first baseline: preserve confirmed active behavior; fixes require separate approval.</note-1>
+    <note-2>Contract refined under the approved implementation policy to the injected-port API and expanded typed error surface; purpose, scope, dependencies and architecture are unchanged.</note-2>
+    <note-3>Dump evidence: Telegram_Сервер commands and callbacks, Telegram_Пользователи binding and Telegram_ИсторияСообщений dedupe confirm the command set; the hard-coded legacy bot token is treated as compromised, kept only as a digest guard and must be rotated.</note-3>
+    <note-4>Deferred adapters and composition wiring are recorded in CHANGE_SUMMARY; no secret values were copied from the dump.</note-4>
+  </notes>
+  <CrossLink to="UC-015" relation="implements" />
+</M-042>

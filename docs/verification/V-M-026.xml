@@ -1,0 +1,26 @@
+<V-M-026 MODULE="M-026" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/time-tracking/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/time-tracking/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Workload uses planned executor time divided by the confirmed status-specific factors.</scenario-1>
+    <scenario-2 kind="failure">Changing a task client updates linked work entries in the same transaction.</scenario-2>
+    <scenario-3 kind="side-effect">A daily report totals task lines without double-counting repeated work entries.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[TimeWorkTracking][WorkloadCalculator][BLOCK_CALCULATE_LOAD]</marker-1>
+    <marker-2>[TimeWorkTracking][TimeProjectionService][BLOCK_AGGREGATE_TIME]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-026>

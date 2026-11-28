@@ -1,0 +1,55 @@
+<M-008 NAME="AppShell" TYPE="UI_COMPONENT" STATUS="done">
+  <purpose>Provide the responsive Russian-language application shell, design system and permission-aware navigation.</purpose>
+  <path>apps/web/src/shell/index.tsx</path>
+  <source-path>apps/web/src/shell/index.tsx</source-path>
+  <test-path>apps/web/src/shell/index.test.ts</test-path>
+  <depends>M-007</depends>
+  <verification-ref>V-M-008</verification-ref>
+
+  <annotations>
+    <symbol-AppShell PURPOSE="Semantic responsive frame with skip link, header actions and mobile navigation disclosure." />
+    <symbol-AppRoutes PURPOSE="Permission-first route renderer with 401/403/404 states and route audit markers." />
+    <symbol-PermissionGate PURPOSE="Fail-closed permission gate shared by navigation and content." />
+    <symbol-DesignSystem PURPOSE="Token-driven Russian UI primitives, badges, cards and notification centre." />
+    <symbol-resolveActorPersona PURPOSE="Presentation-only persona derivation from canonical roles plus effective permissions." />
+  </annotations>
+
+  <contract>
+    <purpose>Provide the responsive Russian-language application shell, design system and permission-aware navigation.</purpose>
+    <inputs>
+      <param name="actor" type="ActorDto|null" description="Secret-free browser projection with canonical roles, effective permissions and no tokens." />
+      <param name="path" type="string" description="Current client route path rendered inside the shell." />
+      <param name="authAdapter" type="AuthAdapter" description="Injected session read/sign-out boundary; token storage stays outside the shell." />
+    </inputs>
+    <outputs>
+      <param name="shell" type="React tree" description="Landmarks, skip link, keyword-navigable navigation, header actions and footer." />
+      <param name="routeView" type="React tree" description="Authorized workspace placeholder or explicit no-access/404 state." />
+      <param name="auditMarkers" type="readonly ShellAuditEvent[]" description="Fixed marker/outcome records without actor or payload data." />
+    </outputs>
+    <errors>
+      <error code="APPSHELL_INVALID_INPUT" description="Actor/session DTO is malformed, duplicated, kind-mismatched or contains invented permissions." />
+      <error code="APPSHELL_POLICY_VIOLATION" description="Route or permission check is denied by the explicit effective-permission gate." />
+    </errors>
+    <invariants>
+      <invariant-1>Navigation and content derive access only from canonical effective permissions; role names and persona aliases never grant access.</invariant-1>
+      <invariant-2>Client, employee, finance and administrator experiences remain isolated by actor kind and audience.</invariant-2>
+      <invariant-3>Actor kind, role/kind mismatches and invented shell permissions fail closed and never mount hidden content.</invariant-3>
+      <invariant-4>No tokens, credentials or payloads enter the browser model, Web Storage, logs or audit markers.</invariant-4>
+      <invariant-5>Denied known routes render 403, unknown routes 404, and no-permitted-route or unauthenticated visits render explicit no-access/sign-in states.</invariant-5>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Render navigation only from server-effective canonical permissions already flattened by the API boundary.</rule-1>
+    <rule-2>Provide keyboard access, visible focus, semantic landmarks, Escape-closing disclosures and responsive layouts.</rule-2>
+    <rule-3>Use route-owned labels for headings and eyebrows so persona inference never relabels a workspace.</rule-3>
+    <rule-4>Keep the web dependency closure free of server-only packages and Node modules.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy; the implemented UI boundary replaces the generic transactional template.</note-1>
+    <note-2>Implementation evidence: 42 Bun tests, strict typecheck, canonical verify and independent scoped review remediation.</note-2>
+    <note-3>Effective permissions arrive flattened from M-003 via M-007; the browser never recomputes authority.</note-3>
+  </notes>
+  <CrossLink to="UC-001" relation="implements" />
+</M-008>

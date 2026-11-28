@@ -1,0 +1,52 @@
+<M-057 NAME="DeploymentCutover" TYPE="ENTRY_POINT" STATUS="done">
+  <purpose>Package, deploy, migrate, smoke-test, monitor and roll back the SUP web replacement safely.</purpose>
+  <path>apps/api/src/deployment/index.ts</path>
+  <source-path>apps/api/src/deployment/index.ts</source-path>
+  <test-path>apps/api/src/deployment/index.test.ts</test-path>
+  <depends>M-004,M-006,M-054,M-056</depends>
+  <verification-ref>V-M-057</verification-ref>
+
+  <annotations>
+    <symbol-DeploymentService PURPOSE="Public interface DeploymentService for DeploymentCutover." />
+    <symbol-CutoverRunbook PURPOSE="Public interface CutoverRunbook for DeploymentCutover." />
+    <symbol-RollbackService PURPOSE="Public interface RollbackService for DeploymentCutover." />
+    <symbol-HealthCheckService PURPOSE="Public interface HealthCheckService for DeploymentCutover." />
+  </annotations>
+
+  <contract>
+    <purpose>Package, deploy, migrate, smoke-test, monitor and roll back the SUP web replacement safely.</purpose>
+    <inputs>
+      <param name="command" type="validated DTO" description="Authenticated, authorized and schema-validated command." />
+      <param name="context" type="AppContext" description="Transaction, clock, policy and correlation context." />
+    </inputs>
+    <outputs>
+      <param name="result" type="typed result" description="Committed domain result or explicit typed error." />
+      <param name="evidence" type="audit/outbox evidence" description="Actionable records for verification and operations." />
+    </outputs>
+    <errors>
+      <error code="DEPLOYMENTCUTOVER_INVALID_INPUT" description="Input violates schema, references or required fields." />
+      <error code="DEPLOYMENTCUTOVER_POLICY_VIOLATION" description="Actor or state transition violates the approved policy." />
+    </errors>
+    <invariants>
+      <invariant-1>No unauthorized state transition or data disclosure occurs.</invariant-1>
+      <invariant-2>State, history and required outbox evidence commit atomically.</invariant-2>
+      <invariant-3>Retries do not duplicate business effects or financial movements.</invariant-3>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Require reviewed environment configuration, current backups and a completed parity gate.</rule-1>
+    <rule-2>Use a write freeze or controlled delta import for final cutover.</rule-2>
+    <rule-3>Run role-based smoke tests and monitor errors, queues, database health and reconciliation totals.</rule-3>
+    <rule-4>Rollback must restore both application and data to the agreed checkpoint.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Parity-first baseline: preserve confirmed active behavior; fixes require separate approval.</note-1>
+    <note-2>Contract refined under the approved implementation policy to concrete port types and an expanded typed result surface; purpose, scope, dependencies and architecture are unchanged.</note-2>
+    <note-3>Preflight blocks on reviewed-config, backup, parity-gate, migration and smoke-registry findings before any mutation; cutover freezes writes, replays delta imports idempotently, reconciles totals at zero tolerance and unfreezes last.</note-3>
+    <note-4>Rollback refuses unsafe preconditions, restores verified checkpoints and keeps the system frozen on divergence; tests are I/O-free through injected fakes.</note-4>
+    <note-5>Deferred: production PostgreSQL migration, backup and delta adapters, M-007 composition wiring, the feature-flag switch adapter and persisted production metrics/audit.</note-5>
+  </notes>
+  <CrossLink to="UC-020" relation="implements" />
+</M-057>

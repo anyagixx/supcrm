@@ -1,0 +1,43 @@
+<GraphIndex project="SUP" version="1.0.0">
+  <keywords>sup, crm, project management, service desk, billing, payroll, 1c migration, mygrace</keywords>
+  <annotation>Approved parity-first web replacement plan for SUP 2.05; implementation follows dependency-ordered waves.</annotation>
+  <M-001 NAME="RuntimeTooling" TYPE="UTILITY" STATUS="done" PATH="packages/runtime/src/index.ts" DEPENDS="" VERIFICATION_REF="V-M-001" />
+  <M-002 NAME="DatabaseFoundation" TYPE="DATA_LAYER" STATUS="done" PATH="packages/data/src/foundation/index.ts" DEPENDS="M-001" VERIFICATION_REF="V-M-002" />
+  <M-003 NAME="IdentityAccess" TYPE="CORE_LOGIC" STATUS="done" PATH="packages/domain/src/identity/index.ts" DEPENDS="M-002" VERIFICATION_REF="V-M-003" />
+  <M-004 NAME="ConfigurationAudit" TYPE="CORE_LOGIC" STATUS="done" PATH="packages/domain/src/configuration/index.ts" DEPENDS="M-002,M-005" VERIFICATION_REF="V-M-004" />
+  <M-005 NAME="MetadataCrosswalk" TYPE="UTILITY" STATUS="done" PATH="packages/migration/src/metadata-crosswalk/index.ts" DEPENDS="M-001" VERIFICATION_REF="V-M-005" />
+  <M-006 NAME="MigrationPipeline" TYPE="INTEGRATION" STATUS="done" DEPENDS="M-002,M-005,M-010,M-011,M-012,M-013,M-014" PATH="packages/migration/src/pipeline/index.ts" VERIFICATION_REF="V-M-006" />
+  <M-007 NAME="ApiRealtime" TYPE="ENTRY_POINT" STATUS="done" PATH="apps/api/src/api/index.ts" DEPENDS="M-002,M-003" VERIFICATION_REF="V-M-007" />
+  <M-008 NAME="AppShell" TYPE="UI_COMPONENT" STATUS="done" PATH="apps/web/src/shell/index.tsx" DEPENDS="M-007" VERIFICATION_REF="V-M-008" />
+  <M-010 NAME="ClientDirectory" TYPE="DATA_LAYER" STATUS="done" DEPENDS="M-002,M-003,M-014" PATH="packages/data/src/clients/index.ts" VERIFICATION_REF="V-M-010" />
+  <M-011 NAME="WorkforceDirectory" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-002,M-003,M-010,M-014" PATH="packages/domain/src/workforce/index.ts" VERIFICATION_REF="V-M-011" />
+  <M-012 NAME="InfrastructureDirectory" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-002,M-003,M-010,M-014" PATH="packages/domain/src/infrastructure/index.ts" VERIFICATION_REF="V-M-012" />
+  <M-013 NAME="ContractsRates" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-002,M-003,M-010,M-011,M-014" PATH="packages/domain/src/contracts/index.ts" VERIFICATION_REF="V-M-013" />
+  <M-014 NAME="ReferenceData" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-002,M-004,M-005" PATH="packages/domain/src/reference-data/index.ts" VERIFICATION_REF="V-M-014" />
+  <M-020 NAME="ProjectManagement" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-010,M-011,M-013" PATH="packages/domain/src/projects/index.ts" VERIFICATION_REF="V-M-020" />
+  <M-021 NAME="RfcManagement" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-012,M-013,M-020" PATH="packages/domain/src/rfc/index.ts" VERIFICATION_REF="V-M-021" />
+  <M-022 NAME="TaskManagement" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-012,M-020,M-021" PATH="packages/domain/src/tasks/index.ts" VERIFICATION_REF="V-M-022" />
+  <M-023 NAME="Collaboration" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-011,M-020,M-021,M-022" PATH="packages/domain/src/collaboration/index.ts" VERIFICATION_REF="V-M-023" />
+  <M-024 NAME="ProblemManagement" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-014,M-020,M-021,M-022" PATH="packages/domain/src/problems/index.ts" VERIFICATION_REF="V-M-024" />
+  <M-025 NAME="ReleaseManagement" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-012,M-021,M-022" PATH="packages/domain/src/releases/index.ts" VERIFICATION_REF="V-M-025" />
+  <M-026 NAME="TimeWorkTracking" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-011,M-022" PATH="packages/domain/src/time-tracking/index.ts" VERIFICATION_REF="V-M-026" />
+  <M-027 NAME="ScheduleAttendance" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-011,M-014" PATH="packages/domain/src/attendance/index.ts" VERIFICATION_REF="V-M-027" />
+  <M-028 NAME="LeaveManagement" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-011,M-026,M-027" PATH="packages/domain/src/leave/index.ts" VERIFICATION_REF="V-M-028" />
+  <M-030 NAME="LedgerEngine" TYPE="DATA_LAYER" STATUS="done" DEPENDS="M-002,M-003,M-004,M-021,M-022" PATH="packages/data/src/ledger/index.ts" VERIFICATION_REF="V-M-030" />
+  <M-031 NAME="TimeSheetBilling" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-013,M-020,M-021,M-022,M-030" PATH="packages/domain/src/billing/index.ts" VERIFICATION_REF="V-M-031" />
+  <M-032 NAME="PayrollCalculation" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-011,M-013,M-026,M-028,M-030" PATH="packages/domain/src/payroll/index.ts" VERIFICATION_REF="V-M-032" />
+  <M-033 NAME="FinanceViews" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-030,M-031,M-032" PATH="packages/domain/src/finance-views/index.ts" VERIFICATION_REF="V-M-033" />
+  <M-040 NAME="NotificationService" TYPE="INTEGRATION" STATUS="done" DEPENDS="M-003,M-004,M-011,M-021,M-022,M-023" PATH="packages/domain/src/notifications/index.ts" VERIFICATION_REF="V-M-040" />
+  <M-041 NAME="MailIntegration" TYPE="INTEGRATION" STATUS="done" DEPENDS="M-003,M-012,M-040,M-044" PATH="apps/api/src/integrations/mail/index.ts" VERIFICATION_REF="V-M-041" />
+  <M-042 NAME="TelegramIntegration" TYPE="INTEGRATION" STATUS="done" DEPENDS="M-003,M-021,M-022,M-040" PATH="apps/api/src/integrations/telegram/index.ts" VERIFICATION_REF="V-M-042" />
+  <M-043 NAME="TelephonyIntegration" TYPE="INTEGRATION" STATUS="done" DEPENDS="M-003,M-010,M-022,M-040,M-044" PATH="apps/api/src/integrations/telephony/index.ts" VERIFICATION_REF="V-M-043" />
+  <M-044 NAME="FilesRichTextSearch" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-002,M-003,M-023" PATH="packages/domain/src/files/index.ts" VERIFICATION_REF="V-M-044" />
+  <M-050 NAME="WorkbenchUI" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-020,M-021,M-022,M-023,M-026" PATH="apps/web/src/features/dashboard/index.tsx" VERIFICATION_REF="V-M-050" />
+  <M-051 NAME="EntityEditors" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-010,M-011,M-012,M-013,M-020,M-021,M-022,M-023,M-024,M-025,M-026,M-027,M-028,M-031,M-032,M-044" PATH="apps/web/src/features/editors/index.tsx" VERIFICATION_REF="V-M-051" />
+  <M-052 NAME="ClientPortal" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-003,M-020,M-021,M-022,M-023,M-031" PATH="apps/web/src/features/client-portal/index.tsx" VERIFICATION_REF="V-M-052" />
+  <M-053 NAME="ReportingAnalytics" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-020,M-021,M-022,M-026,M-027,M-028,M-031,M-032,M-033,M-043" PATH="packages/domain/src/reporting/index.ts" VERIFICATION_REF="V-M-053" />
+  <M-054 NAME="AdminOperations" TYPE="ENTRY_POINT" STATUS="done" DEPENDS="M-003,M-004,M-005,M-006,M-055" PATH="apps/api/src/admin/index.ts" VERIFICATION_REF="V-M-054" />
+  <M-055 NAME="BackgroundJobs" TYPE="INTEGRATION" STATUS="done" DEPENDS="M-002,M-004,M-026,M-040,M-041,M-042,M-044" PATH="apps/api/src/jobs/index.ts" VERIFICATION_REF="V-M-055" />
+  <M-056 NAME="ParityVerification" TYPE="UTILITY" STATUS="done" DEPENDS="M-005,M-006,M-020,M-021,M-022,M-030,M-031,M-032,M-053" PATH="packages/testing/src/parity/index.ts" VERIFICATION_REF="V-M-056" />
+  <M-057 NAME="DeploymentCutover" TYPE="ENTRY_POINT" STATUS="done" DEPENDS="M-004,M-006,M-054,M-056" PATH="apps/api/src/deployment/index.ts" VERIFICATION_REF="V-M-057" />
+</GraphIndex>

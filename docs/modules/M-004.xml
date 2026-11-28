@@ -1,0 +1,57 @@
+<M-004 NAME="ConfigurationAudit" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Manage runtime settings, feature flags, business calendars and immutable audited operational events.</purpose>
+  <path>packages/domain/src/configuration/index.ts</path>
+  <source-path>packages/domain/src/configuration/index.ts</source-path>
+  <test-path>packages/domain/src/configuration/index.test.ts</test-path>
+  <depends>M-002,M-005</depends>
+  <verification-ref>V-M-004</verification-ref>
+
+  <annotations>
+    <symbol-createConfigurationAudit PURPOSE="Compose settings, feature flags, audit, repositories and business clock." />
+    <symbol-SettingsService PURPOSE="Read and optimistically update canonical SUP settings with administrator policy." />
+    <symbol-FeatureFlagService PURPOSE="Read and atomically update canonical SUP functional options." />
+    <symbol-AuditSink PURPOSE="Append authenticated, permission-scoped, redacted audit evidence and query tenant-scoped events." />
+    <symbol-BusinessClock PURPOSE="Project IANA business dates while preserving UTC instants." />
+  </annotations>
+
+  <contract>
+    <purpose>Manage runtime settings, feature flags, business calendars and immutable audited operational events.</purpose>
+    <inputs>
+      <param name="context" type="ConfigurationContext" description="Authenticated tenant, actor, roles, permissions and correlation ID." />
+      <param name="command" type="SettingUpdateInput|FeatureFlagUpdateInput" description="Tenant, canonical key, expected bigint version and typed value." />
+      <param name="evidence" type="AuditEvidence" description="Discriminated action/entity pair with safe before/after metadata." />
+    </inputs>
+    <outputs>
+      <param name="record" type="SettingRecord|FeatureFlagRecord" description="Committed versioned record with canonical SUP source metadata." />
+      <param name="event" type="AuditEvent" description="Append-only context-derived and redacted audit evidence." />
+      <param name="calendar" type="BusinessCalendarDate" description="Business date derived without changing the stored UTC instant." />
+    </outputs>
+    <errors>
+      <error code="CONFIGURATIONAUDIT_INVALID_INPUT" description="Context, command, canonical metadata, enum or audit evidence is invalid." />
+      <error code="CONFIGURATIONAUDIT_POLICY_VIOLATION" description="Tenant, role or audit permission policy denies the operation." />
+      <error code="CONFIGURATION_SCOPE_VIOLATION" description="Authenticated tenant does not match the requested record tenant." />
+      <error code="VERSION_CONFLICT" description="Expected record version does not match the current committed version." />
+    </errors>
+    <invariants>
+      <invariant-1>Audit actor, tenant and correlation come only from validated context; public append/query enforce permissions and tenant scope.</invariant-1>
+      <invariant-2>Successful state and audit writes share one transaction; conflict evidence is appended after rollback and denial evidence uses a trusted internal path.</invariant-2>
+      <invariant-3>Audit evidence is append-only, action/entity-consistent and recursively redacted for Russian/English sensitive keys.</invariant-3>
+      <invariant-4>The canonical inventory is exactly 25 Constants and 7 FunctionalOptions with no source values or credentials.</invariant-4>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Preserve exact SUP metadata names, kinds, types and qualifiers; reject invented names, types and enum values.</rule-1>
+    <rule-2>Use bigint optimistic versions for settings and feature flags; unauthorized writes never mutate state.</rule-2>
+    <rule-3>Keep business timezone metadata separate from UTC storage and use UTC-only calendar arithmetic.</rule-3>
+    <rule-4>Emit fixed secret-free markers on settings, audit and validation branches.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy; purpose, scope and dependencies are unchanged.</note-1>
+    <note-2>Implementation evidence: 22 Bun tests, strict typecheck, canonical verify and independent scoped review PASS.</note-2>
+    <note-3>Repositories are injected and PostgreSQL-ready; the in-memory adapter stages transaction audit until commit.</note-3>
+  </notes>
+  <CrossLink to="UC-017" relation="implements" />
+  <CrossLink to="UC-020" relation="implements" />
+</M-004>

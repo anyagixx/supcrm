@@ -1,0 +1,25 @@
+<V-M-041 MODULE="M-041" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/api/src/integrations/mail/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/api/src/integrations/mail/index.test.ts</check-1>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">An inbound message creates one correspondence record with its attachments.</scenario-1>
+    <scenario-2 kind="failure">A retried outbound message is not sent twice to the provider.</scenario-2>
+    <scenario-3 kind="side-effect">A mailbox credential failure disables the adapter with an audited operational error.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[MailIntegration][MailSyncService][BLOCK_FETCH_MESSAGES]</marker-1>
+    <marker-2>[MailIntegration][MailSendService][BLOCK_SEND_QUEUED]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-041>

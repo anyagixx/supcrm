@@ -1,0 +1,28 @@
+<V-M-022 MODULE="M-022" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/tasks/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/tasks/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Creating from RFC applies the confirmed current-date, high-priority and system-team defaults, and each other creation path has its own defaults.</scenario-1>
+    <scenario-2 kind="failure">Done requires the confirmed billing, description and time invariants or the authorized exception.</scenario-2>
+    <scenario-3 kind="side-effect">A status change writes history, updates payment eligibility and emits the domain event atomically, with the confirmed date side effects.</scenario-3>
+    <scenario-4 kind="failure">Posted tasks are read-only; required-field, client-time, administration-total, basis and unique call-link violations are rejected with typed codes.</scenario-4>
+    <scenario-5 kind="side-effect">Commented-out legacy budget checks stay inactive, and clients receive redacted task projections.</scenario-5>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[TaskManagement][TaskValidationPolicy][BLOCK_VALIDATE_STATUS]</marker-1>
+    <marker-2>[TaskManagement][TaskStatusPolicy][BLOCK_APPLY_TRANSITION]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-022>

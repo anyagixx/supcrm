@@ -1,0 +1,8 @@
+# Keep direct dependency declarations and the text lockfile exact.
+[install]
+exact = true
+saveTextLockfile = true
+
+# Execute package scripts with Bun rather than an unrelated host shell.
+[run]
+bun = true

@@ -1,0 +1,71 @@
+<Phase-8 name="Analytics jobs and administration" status="done">
+  <goal>Implement all reports, scheduled jobs and administrative operations with audit and recovery controls.</goal>
+  <scope>
+    <in-scope>Only the listed modules, their planned source/test files and controller-owned index updates.</in-scope>
+    <out-of-scope>Other phase modules, unapproved legacy fixes, production data and external secret values.</out-of-scope>
+  </scope>
+  <assumptions>
+    <assumption-1>The approved requirements, technology stack and parity-first policy remain authoritative.</assumption-1>
+    <assumption-2>Every module has a verification file before implementation begins.</assumption-2>
+    <assumption-3>Configuration metadata is evidence of structure, not proof of runtime data or permissions.</assumption-3>
+  </assumptions>
+  <dependencies>
+    <dependency-1>Finance, time, release and communication data are available.</dependency-1>
+    <dependency-2>Report permission policies are explicit.</dependency-2>
+    <dependency-3>Phase-7 exit criteria and evidence are complete.</dependency-3>
+  </dependencies>
+
+  <step-1 module="M-053" status="done">
+    <description>Implement all SUP analytical reports, saved filters, groupings, charts, pivots, Gantt views and exports. Focus: Map all 45 reports and their default role filters, periods, groupings and totals. Use production-calendar and status rules confirmed by each source report schema.</description>
+    <acceptance>Every source report has a registered query, permission policy and golden fixture. Billing and finance totals match the 1C fixture for identical filtered data. Module checks pass.</acceptance>
+    <verification-ref>V-M-053</verification-ref>
+  </step-1>
+  <step-2 module="M-055" status="done">
+    <description>Run scheduled snapshots, mail, Telegram, search indexing, reminders and operational jobs with retries and locking. Focus: Port declared schedules and keep disabled jobs disabled until explicitly enabled. Use database locking, idempotency keys, bounded retries and dead-letter state.</description>
+    <acceptance>Two workers cannot execute the same job instance concurrently. A failed job retries within policy and then records a dead-letter failure. Module checks pass.</acceptance>
+    <verification-ref>V-M-055</verification-ref>
+  </step-2>
+  <step-3 module="M-054" status="done">
+    <description>Provide administration APIs and workflows for users, access, jobs, audit, imports, backup and restore. Focus: Manage users, roles, access groups and effective-permission reports with audited changes. Allow authorized job inspection, rerun and disable operations without secret disclosure.</description>
+    <acceptance>An administrator can explain why a user has access to a specific record. A manual job rerun is audited and remains idempotent. Module checks pass.</acceptance>
+    <verification-ref>V-M-054</verification-ref>
+  </step-3>
+
+  <verification-plan>
+    <verification-1>Run each module check from its canonical verification file.</verification-1>
+    <verification-2>Record command digest, evidence and any approved parity exception.</verification-2>
+    <verification-final>Phase exit: strict lint has 0 errors and 0 warnings; index/entity fields agree.</verification-final>
+  </verification-plan>
+
+  <risks>
+    <risk-1>A report is omitted or its default filters/period totals diverge.</risk-1>
+    <risk-2>Disabled legacy jobs become enabled unintentionally.</risk-2>
+  </risks>
+
+  <observability>
+    <marker-rule>Critical branches emit [Module][function][BLOCK_NAME] with correlation ID and no secrets.</marker-rule>
+    <digest-rule>Failures are compacted to .mygrace/last-failures.md for the agent loop.</digest-rule>
+  </observability>
+
+  <evidence>
+    <evidence-1>Module test output plus database/API/UI evidence appropriate to the phase.</evidence-1>
+    <evidence-2>Metadata crosswalk delta and updated graph/verification indexes.</evidence-2>
+  </evidence>
+
+  <exit-criteria>
+    <criterion-1>All listed module checks pass, including failure and side-effect scenarios.</criterion-1>
+    <criterion-2>No unapproved behavior fix, secret value or out-of-scope source change is present.</criterion-2>
+    <criterion-3>Cross-module integration and authorization checks pass for touched surfaces.</criterion-3>
+    <criterion-4>Strict lint, status and next advice are reviewed before phase completion.</criterion-4>
+  </exit-criteria>
+
+  <rollback>
+    <rollback-1>Revert phase source changes and restore the previous database migration checkpoint.</rollback-1>
+    <rollback-2>Re-run lint and touched integration checks to confirm index and state consistency.</rollback-2>
+  </rollback>
+
+  <notes>
+    <note-1>Do not read other phase contracts in bulk; use graph-index and the current module only.</note-1>
+    <note-2>Controller owns indexes; workers edit only their assigned source/test scope.</note-2>
+  </notes>
+</Phase-8>

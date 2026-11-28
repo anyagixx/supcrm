@@ -1,0 +1,25 @@
+<V-M-052 MODULE="M-052" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/web/src/features/client-portal/index.test.tsx</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/web/src/features/client-portal/index.test.tsx</check-1>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A client sees only its own projects, RFCs, tasks and LUVr documents.</scenario-1>
+    <scenario-2 kind="failure">A new client task uses employer scope and client-employee author/initiator defaults.</scenario-2>
+    <scenario-3 kind="side-effect">Direct URL access to another client document is denied by the server.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ClientPortal][PortalViewModel][BLOCK_SCOPE_CLIENT]</marker-1>
+    <marker-2>[ClientPortal][ClientCommentView][BLOCK_RENDER_VISIBLE_COMMENTS]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, not only that no exception was thrown.</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-052>

@@ -1,0 +1,68 @@
+<M-022 NAME="TaskManagement" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Manage task creation, copying, status transitions, validation, time rules, history and payment eligibility.</purpose>
+  <path>packages/domain/src/tasks/index.ts</path>
+  <source-path>packages/domain/src/tasks/index.ts</source-path>
+  <test-path>packages/domain/src/tasks/index.test.ts</test-path>
+  <depends>M-003,M-012,M-020,M-021</depends>
+  <verification-ref>V-M-022</verification-ref>
+
+  <annotations>
+    <symbol-createTaskManagement PURPOSE="Compose task service, validation/status policies, history and events over injected ports." />
+    <symbol-buildTaskFromRfc PURPOSE="Create a task from an RFC with the confirmed current-date, priority and system-team defaults." />
+    <symbol-buildTaskFromProject PURPOSE="Create a task from a project with the project creation defaults." />
+    <symbol-buildTaskCopy PURPOSE="Copy a task clearing volatile lifecycle fields exactly as the source copy path does." />
+    <symbol-buildTaskFromApi PURPOSE="Create a task through the server API path with its own defaults." />
+    <symbol-deriveTaskPaymentEligibility PURPOSE="Derive payment eligibility including the trainee-curator minutes rule." />
+  </annotations>
+
+  <contract>
+    <purpose>Manage task creation, copying, status transitions, validation, time rules, history and payment eligibility.</purpose>
+    <inputs>
+      <param name="actor" type="TaskActor" description="Authenticated actor with canonical M-003 roles, the 13 canonical permissions and an optional employee id." />
+      <param name="command" type="TaskCreateFromRfcInput|TaskCreateFromProjectInput|TaskCopyInput|TaskUpdateInput|TaskStatusCommand" description="RFC/project basis, client, system, names/descriptions, priority, executors, whole-minute time fields, billing flags and lifecycle dates." />
+      <param name="expectedVersion" type="bigint" description="Optimistic version for updates, status transitions and deletion." />
+    </inputs>
+    <outputs>
+      <param name="task" type="TaskView" description="Permission-projected task; clients receive no internal comments, billing or payroll-adjacent minutes." />
+      <param name="revision" type="TaskHistoryEntry" description="Immutable before/after snapshot with actor, timestamp, version and derived eligibility." />
+      <param name="event" type="TaskDomainEvent" description="Domain event committed in the same transaction as the task write." />
+    </outputs>
+    <errors>
+      <error code="TASKMANAGEMENT_INVALID_INPUT" description="Malformed fields, invalid minute values or invalid date ordering." />
+      <error code="TASKMANAGEMENT_POLICY_VIOLATION" description="Tenant, counterparty, actor-kind, role, field-authority or non-canonical permission denial." />
+      <error code="TASKMANAGEMENT_VALIDATION_FAILED" description="A status-specific required-field, client-time, administration-total, basis or call-link rule failed." />
+      <error code="TASKMANAGEMENT_INVALID_TRANSITION" description="Status change violates the posting lock or lifecycle rule." />
+      <error code="TASKMANAGEMENT_NOT_FOUND" description="Unknown task, also used for cross-tenant ids." />
+      <error code="TASKMANAGEMENT_UNKNOWN_REFERENCE" description="Unresolved client, RFC, project, system, employee or database reference." />
+      <error code="TASKMANAGEMENT_VERSION_CONFLICT" description="Expected version no longer matches the committed task." />
+      <error code="TASKMANAGEMENT_DUPLICATE_SOURCE" description="Source number already identifies another task." />
+      <error code="TASKMANAGEMENT_TRANSACTION_FAILED" description="The task, history and event transaction failed and staged rows were discarded." />
+    </errors>
+    <invariants>
+      <invariant-1>Statuses come only from the canonical twelve-value СтатусыЗадач enum; the six-value СтатусыЗадания dictionary stays separate for M-021 anchors.</invariant-1>
+      <invariant-2>Each creation path has explicit independent defaults; copy clears volatile lifecycle fields exactly as the source does.</invariant-2>
+      <invariant-3>Status changes apply the confirmed date side effects, posted tasks are read-only, and Done requires the confirmed billing, description and time invariants or the authorized exception.</invariant-3>
+      <invariant-4>Every write appends one immutable history snapshot and one domain event in the same transaction, and payment eligibility is derived from the committed state.</invariant-4>
+      <invariant-5>Only the canonical M-003 13-permission vocabulary is accepted; clients see only their own counterparty tasks with redacted fields.</invariant-5>
+      <invariant-6>Currently commented-out legacy budget and project-remainder checks stay inactive as parity notes.</invariant-6>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Preserve the twelve task statuses and form-level lifecycle date side effects.</rule-1>
+    <rule-2>Replicate creation defaults from RFC, project, another task and the server API as separate paths.</rule-2>
+    <rule-3>Validate required fields, client-time equality, administration work totals and unique call links by status.</rule-3>
+    <rule-4>Keep currently commented-out task budget checks inactive until a separate approved change.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy to the actual injected-port API and typed error surface; purpose, scope, dependencies and architecture are unchanged.</note-1>
+    <note-2>Dump evidence: Document.Задача carries the twelve-value СтатусыЗадач enum, priorities, types, consultation and cancellation enums, whole-minute time fields and the full lifecycle date set; the object and manager modules provide every side effect and validation rule.</note-2>
+    <note-3>Parity notes: task statuses live in СтатусыЗадач (M-014 task dictionary), not СтатусыЗадания; object-module and form defaults differ for non-RFC paths; initiator type mismatch resolved through the actor employee crosswalk; posted tasks have no unpost API; no status matrix exists; programmer-responsible hierarchy deferred; client mismatch is refused rather than silently reassigned.</note-3>
+    <note-4>Deferred: 1C numbering (allocator seam only), meetings/reminders/rich-text storage, print/templates, attachments and comment journals, release linkage (M-025), time registers (M-026), exchange-load bypass (M-006) and enum membership beyond the mirrored statuses/types/reasons.</note-4>
+    <note-5>Implementation evidence: 39 Bun tests, strict typecheck, canonical verify and 500-test full regression.</note-5>
+  </notes>
+  <CrossLink to="UC-005" relation="implements" />
+  <CrossLink to="UC-006" relation="implements" />
+  <CrossLink to="UC-008" relation="implements" />
+</M-022>

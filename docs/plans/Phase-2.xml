@@ -1,0 +1,86 @@
+<Phase-2 name="Reference data and migration framework" status="done">
+  <goal>Implement SUP dictionaries, client/workforce/infrastructure/rate data and the staged migration framework.</goal>
+  <scope>
+    <in-scope>Only the listed modules, their planned source/test files and controller-owned index updates.</in-scope>
+    <out-of-scope>Other phase modules, unapproved legacy fixes, production data and external secret values.</out-of-scope>
+  </scope>
+  <assumptions>
+    <assumption-1>The approved requirements, technology stack and parity-first policy remain authoritative.</assumption-1>
+    <assumption-2>Every module has a verification file before implementation begins.</assumption-2>
+    <assumption-3>Configuration metadata is evidence of structure, not proof of runtime data or permissions.</assumption-3>
+  </assumptions>
+  <dependencies>
+    <dependency-1>Phase-1 modules pass their checks.</dependency-1>
+    <dependency-2>The source dump remains read-only and unchanged.</dependency-2>
+    <dependency-3>Phase-1 exit criteria and evidence are complete.</dependency-3>
+  </dependencies>
+
+  <step-1 module="M-014" status="wip">
+    <description>Manage SUP enumerations, dictionaries, predefined values, custom properties and status metadata. Focus: Preserve all 38 enum names, Russian labels, order and source UUID mappings. Keep task, RFC, project, release and calculation status dictionaries distinct.</description>
+    <acceptance>All source enum values round-trip with stable identifiers and labels. A status identifier absent from the source enum is rejected. Module checks pass.</acceptance>
+    <verification-ref>V-M-014</verification-ref>
+  </step-1>
+  <step-2 module="M-010" status="wip">
+    <description>Manage counterparties, organizations, contacts, client employees and their ownership relationships. Focus: Preserve counterparty hierarchy, owners and source codes. Scope client employees and contacts to their owning counterparty.</description>
+    <acceptance>A manager creates a counterparty with contacts and a client employee under one transaction. A client user cannot read another counterparty or its employees. Module checks pass.</acceptance>
+    <verification-ref>V-M-010</verification-ref>
+  </step-2>
+  <step-3 module="M-011" status="wip">
+    <description>Manage employees, positions, user links, deputies, curators and notification preferences. Focus: Preserve employee hierarchy, employment status, deputy and curator relationships. Resolve effective notification channels and quiet-hour windows per employee.</description>
+    <acceptance>A curator can view permitted trainee work according to policy. A dismissed employee cannot start a new session but historical attribution remains intact. Module checks pass.</acceptance>
+    <verification-ref>V-M-011</verification-ref>
+  </step-3>
+  <step-4 module="M-012" status="wip">
+    <description>Manage client systems, databases, servers, services, cloud accounts and mailbox configuration with secret references. Focus: Enforce system ownership by client and database ownership by system. Store only vault references for mailbox, service, server and cloud credentials.</description>
+    <acceptance>A system is assigned to its owning client with the correct delivery team. A database cannot be linked to a system owned by another client. Module checks pass.</acceptance>
+    <verification-ref>V-M-012</verification-ref>
+  </step-4>
+  <step-5 module="M-013" status="wip">
+    <description>Manage contracts, dated client hour rates, employee rates, partner rates and cloud pricing. Focus: Select the latest rate whose effective date is not later than the requested business date. Preserve contract type, validity period, subscription hours and manager percentage.</description>
+    <acceptance>Historical billing resolves the rate effective on the billing date, not today’s rate. A contract with no effective rate returns an explicit missing-rate result. Module checks pass.</acceptance>
+    <verification-ref>V-M-013</verification-ref>
+  </step-5>
+  <step-6 module="M-006" status="wip">
+    <description>Stage, transform, import, reconcile and roll back SUP business data without depending on proprietary 1C database tables. Focus: Require a separate .dt backup or complete data export; the configuration dump alone is not business data. Import in dependency order with source-reference maps and idempotent batch identifiers.</description>
+    <acceptance>Re-running the same batch creates no duplicates and produces an identical reconciliation result. A broken source reference stops the batch with a precise entity and field diagnostic. Module checks pass.</acceptance>
+    <verification-ref>V-M-006</verification-ref>
+  </step-6>
+
+  <verification-plan>
+    <verification-1>Run each module check from its canonical verification file.</verification-1>
+    <verification-2>Record command digest, evidence and any approved parity exception.</verification-2>
+    <verification-final>Phase exit: strict lint has 0 errors and 0 warnings; index/entity fields agree.</verification-final>
+  </verification-plan>
+
+  <risks>
+    <risk-1>Source reference types and ownership links are more complex than the metadata summary.</risk-1>
+    <risk-2>Secret fields are copied instead of replaced by vault references.</risk-2>
+  </risks>
+
+  <observability>
+    <marker-rule>Critical branches emit [Module][function][BLOCK_NAME] with correlation ID and no secrets.</marker-rule>
+    <digest-rule>Failures are compacted to .mygrace/last-failures.md for the agent loop.</digest-rule>
+  </observability>
+
+  <evidence>
+    <evidence-1>Module test output plus database/API/UI evidence appropriate to the phase.</evidence-1>
+    <evidence-2>Metadata crosswalk delta and updated graph/verification indexes.</evidence-2>
+  </evidence>
+
+  <exit-criteria>
+    <criterion-1>All listed module checks pass, including failure and side-effect scenarios.</criterion-1>
+    <criterion-2>No unapproved behavior fix, secret value or out-of-scope source change is present.</criterion-2>
+    <criterion-3>Cross-module integration and authorization checks pass for touched surfaces.</criterion-3>
+    <criterion-4>Strict lint, status and next advice are reviewed before phase completion.</criterion-4>
+  </exit-criteria>
+
+  <rollback>
+    <rollback-1>Revert phase source changes and restore the previous database migration checkpoint.</rollback-1>
+    <rollback-2>Re-run lint and touched integration checks to confirm index and state consistency.</rollback-2>
+  </rollback>
+
+  <notes>
+    <note-1>Do not read other phase contracts in bulk; use graph-index and the current module only.</note-1>
+    <note-2>Controller owns indexes; workers edit only their assigned source/test scope.</note-2>
+  </notes>
+</Phase-2>

@@ -1,0 +1,28 @@
+<V-M-006 MODULE="M-006" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/migration/src/pipeline/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/migration/src/pipeline/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Re-running the same batch creates no duplicates and produces a byte-identical reconciliation result.</scenario-1>
+    <scenario-2 kind="failure">A broken source reference stops the batch with a precise entity, field and source-reference diagnostic while leaving no partial rows.</scenario-2>
+    <scenario-3 kind="side-effect">A failed import can be rolled back to the pre-batch checkpoint, and committed rollback requires explicit permission.</scenario-3>
+    <scenario-4 kind="failure">The configuration dump, missing manifests, checksum mismatches, truncated counts and inline secrets are refused before any read.</scenario-4>
+    <scenario-5 kind="side-effect">Only administrators with canonical user:manage may import; log output contains batch id, counts and digest only.</scenario-5>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[MigrationPipeline][ImportOrchestrator][BLOCK_STAGE_BATCH]</marker-1>
+    <marker-2>[MigrationPipeline][ReconciliationReport][BLOCK_RECONCILE]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets, personal data, source values or payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-006>

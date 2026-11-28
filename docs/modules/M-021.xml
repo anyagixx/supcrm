@@ -1,0 +1,66 @@
+<M-021 NAME="RfcManagement" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Manage RFCs as Document.Задание equivalents with approval, budget, child-task and payment-mode rules.</purpose>
+  <path>packages/domain/src/rfc/index.ts</path>
+  <source-path>packages/domain/src/rfc/index.ts</source-path>
+  <test-path>packages/domain/src/rfc/index.test.ts</test-path>
+  <depends>M-003,M-012,M-013,M-020</depends>
+  <verification-ref>V-M-021</verification-ref>
+
+  <annotations>
+    <symbol-createRfcManagement PURPOSE="Compose RFC service, transition policy, hours calculator and history over injected ports." />
+    <symbol-createRfcFromProject PURPOSE="Create an RFC from a project copying client, basis, payment mode and executors." />
+    <symbol-copyRfc PURPOSE="Copy an RFC with the source copy-path defaults." />
+    <symbol-evaluateRfcTransition PURPOSE="Validate RFC status transitions, locks, child-task and hours rules." />
+    <symbol-calculateHours PURPOSE="Compute agreed, project and spent hours with exact decimals." />
+    <symbol-registerRfcForPayment PURPOSE="Maintain the RFC-for-payment registration atomically with state and history." />
+  </annotations>
+
+  <contract>
+    <purpose>Manage RFCs as Document.Задание equivalents with approval, budget, child-task and payment-mode rules.</purpose>
+    <inputs>
+      <param name="actor" type="RfcActor" description="Authenticated actor with canonical M-003 roles and the 13 canonical permissions only." />
+      <param name="command" type="CreateRfcInput|CopyRfcInput|UpdateRfcInput|RfcStatusCommand" description="Client, project, basis, type, payment flag, budget control, executors, work list and exact hours." />
+      <param name="expectedVersion" type="bigint" description="Optimistic version for updates, status transitions and deletion." />
+    </inputs>
+    <outputs>
+      <param name="rfc" type="RfcView" description="Permission-projected RFC; clients receive no budget, hours or internal fields." />
+      <param name="revision" type="RfcHistoryEntry" description="Immutable before/after snapshot with actor, timestamp and version." />
+      <param name="decision" type="RfcTransitionDecision" description="Allowed transition or a typed refusal with cause code and child-task list." />
+    </outputs>
+    <errors>
+      <error code="RFCMANAGEMENT_INVALID_INPUT" description="Malformed fields, invalid decimal scale or invalid date ordering." />
+      <error code="RFCMANAGEMENT_POLICY_VIOLATION" description="Tenant, counterparty, actor-kind, role, field-authority or non-canonical permission denial." />
+      <error code="RFCMANAGEMENT_INVALID_TRANSITION" description="Status change violates a lifecycle, lock or coercence rule." />
+      <error code="RFCMANAGEMENT_OPEN_CHILD_TASKS" description="Terminal transition refused while open child tasks remain; the child list is returned." />
+      <error code="RFCMANAGEMENT_HOURS_OVER_LIMIT" description="Agreed or project hours would be exceeded." />
+      <error code="RFCMANAGEMENT_NOT_FOUND" description="Unknown RFC, also used for cross-tenant ids." />
+      <error code="RFCMANAGEMENT_UNKNOWN_REFERENCE" description="Unresolved client, project, task, employee or organization reference." />
+      <error code="RFCMANAGEMENT_VERSION_CONFLICT" description="Expected version no longer matches the committed RFC." />
+      <error code="RFCMANAGEMENT_DUPLICATE_SOURCE" description="Source number/UUID already identifies another RFC." />
+      <error code="RFCMANAGEMENT_TRANSACTION_FAILED" description="The RFC, history and payment-registration transaction failed and staged rows were discarded." />
+    </errors>
+    <invariants>
+      <invariant-1>RFC lifecycle statuses come only from the canonical СтатусыИнцидента enum and stay distinct from the task СтатусыЗадания dictionary.</invariant-1>
+      <invariant-2>Done is coerced to Closed when payment by RFC is disabled, and a non-RFC-paid RFC never remains waiting for payment.</invariant-2>
+      <invariant-3>Terminal transitions are refused while open child tasks remain or agreed/project hours are exceeded.</invariant-3>
+      <invariant-4>Every write appends one immutable history snapshot, and payment registration commits in the same transaction.</invariant-4>
+      <invariant-5>Only the canonical M-003 13-permission vocabulary is accepted; clients see only their own counterparty, non-internal RFCs with redacted fields.</invariant-5>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Keep RFC lifecycle statuses distinct from the separate СтатусыЗадания dictionary.</rule-1>
+    <rule-2>Preserve payment-by-RFC behavior and coerce Done to Closed when RFC payment is disabled.</rule-2>
+    <rule-3>Block terminal transitions with open child tasks or exceeded agreed/project hours.</rule-3>
+    <rule-4>Preserve confirmed active lock behavior and record unresolved legacy contradictions as parity notes.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy to the actual injected-port API and typed error surface; purpose, scope, dependencies and architecture are unchanged.</note-1>
+    <note-2>Dump evidence: Задание carries 10 canonical RFC statuses (label "Новые статусы RFC"), a separate 6-value task dictionary, ОплатаПоRFC, КонтрольБюджета, ТипRFC and Исполнители/ПереченьРабот; the object module supplies every transition and coercion rule.</note-2>
+    <note-3>Recorded parity notes: unused status role bypass flag, unreachable waiting-payment branch, two different child-task closed sets, full-rights hours bypass, client budget-control exemption, author type mismatch, unreachable posting handler, absent release attribute and a form status-picker contradiction.</note-3>
+    <note-4>Deferred: 1C automatic numbering, tabular line numbers, print/templates, attachments and comment journals, release linkage (M-025), exchange-load import (M-006), status-duration register derived from history, enum membership for ТипRFC/Причина (M-014) and actor-to-employee defaults.</note-4>
+    <note-5>Implementation evidence: 30 Bun tests, strict typecheck, canonical verify and full-suite regression.</note-5>
+  </notes>
+  <CrossLink to="UC-004" relation="implements" />
+</M-021>

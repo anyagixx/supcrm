@@ -1,0 +1,28 @@
+<V-M-013 MODULE="M-013" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/contracts/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/contracts/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Historical billing resolves the rate effective on the billing date, not today's rate.</scenario-1>
+    <scenario-2 kind="failure">A contract with no effective rate returns an explicit missing-rate result, and a future-dated rate never wins early.</scenario-2>
+    <scenario-3 kind="side-effect">Unauthorized client DTOs contain no employee, partner, cloud or manager-percentage values, and tax-id-only actors cannot read rates.</scenario-3>
+    <scenario-4 kind="success">A contract plus dated rates commits atomically, while an injected failure rolls the whole bundle back.</scenario-4>
+    <scenario-5 kind="side-effect">Per-line rounding, mixed-scale idempotency and local-midnight business-date boundaries behave exactly.</scenario-5>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ContractsRates][RateResolver][BLOCK_SELECT_EFFECTIVE_RATE]</marker-1>
+    <marker-2>[ContractsRates][ContractService][BLOCK_VALIDATE_CONTRACT]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No amounts, percentages, enum payloads or raw personal/payroll data may appear in test logs.</note-2>
+  </notes>
+</V-M-013>

@@ -1,0 +1,11 @@
+<PlanIndex project="SUP" version="1.0.0">
+  <Phase-1 name="Foundation and parity baseline" status="done" steps="7" />
+  <Phase-2 name="Reference data and migration framework" status="done" steps="6" />
+  <Phase-3 name="Project RFC and task core" status="done" steps="4" />
+  <Phase-4 name="Delivery operations" status="done" steps="5" />
+  <Phase-5 name="Billing payroll and ledger" status="done" steps="4" />
+  <Phase-6 name="Files notifications and integrations" status="done" steps="5" />
+  <Phase-7 name="Workbenches editors and client portal" status="done" steps="3" />
+  <Phase-8 name="Analytics jobs and administration" status="done" steps="3" />
+  <Phase-9 name="Parity hardening and cutover" status="done" steps="2" />
+</PlanIndex>

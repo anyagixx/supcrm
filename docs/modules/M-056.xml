@@ -1,0 +1,55 @@
+<M-056 NAME="ParityVerification" TYPE="UTILITY" STATUS="done">
+  <purpose>Run metadata coverage, golden 1C scenarios, report comparisons, security tests and migration reconciliation.</purpose>
+  <path>packages/testing/src/parity/index.ts</path>
+  <source-path>packages/testing/src/parity/index.ts</source-path>
+  <test-path>packages/testing/src/parity/index.test.ts</test-path>
+  <depends>M-005,M-006,M-020,M-021,M-022,M-030,M-031,M-032,M-053</depends>
+  <verification-ref>V-M-056</verification-ref>
+
+  <annotations>
+    <symbol-ParitySuite PURPOSE="Public interface ParitySuite for ParityVerification." />
+    <symbol-GoldenScenarioRunner PURPOSE="Public interface GoldenScenarioRunner for ParityVerification." />
+    <symbol-SecuritySuite PURPOSE="Public interface SecuritySuite for ParityVerification." />
+    <symbol-ReportSnapshotComparator PURPOSE="Public interface ReportSnapshotComparator for ParityVerification." />
+  </annotations>
+
+  <contract>
+    <purpose>Run metadata coverage, golden 1C scenarios, report comparisons, security tests and migration reconciliation.</purpose>
+    <inputs>
+      <param name="command" type="validated DTO" description="Authenticated, authorized and schema-validated command." />
+      <param name="context" type="AppContext" description="Transaction, clock, policy and correlation context." />
+    </inputs>
+    <outputs>
+      <param name="result" type="typed result" description="Committed domain result or explicit typed error." />
+      <param name="evidence" type="audit/outbox evidence" description="Actionable records for verification and operations." />
+    </outputs>
+    <errors>
+      <error code="PARITYVERIFICATION_INVALID_INPUT" description="Input violates schema, references or required fields." />
+      <error code="PARITYVERIFICATION_POLICY_VIOLATION" description="Actor or state transition violates the approved policy." />
+    </errors>
+    <invariants>
+      <invariant-1>No unauthorized state transition or data disclosure occurs.</invariant-1>
+      <invariant-2>State, history and required outbox evidence commit atomically.</invariant-2>
+      <invariant-3>Retries do not duplicate business effects or financial movements.</invariant-3>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Require 621/621 metadata coverage and explicit approved exclusions.</rule-1>
+    <rule-2>Compare active business rules and known anomalies against representative 1C scenarios.</rule-2>
+    <rule-3>Compare all 45 reports and critical print documents on anonymized golden data.</rule-3>
+    <rule-4>Fail on cross-client access, secret leakage, broken migration references or unexplained financial differences.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Parity-first baseline: preserve confirmed active behavior; fixes require separate approval.</note-1>
+    <note-2>Contract refined under the approved implementation policy to the actual API; purpose, scope, dependencies and architecture are unchanged.</note-2>
+    <note-3>Dump evidence: the read-only metadata tree enumerates 620 metadata objects plus the configuration root, giving 621 covered objects with zero unexplained exclusions; golden scenarios call the real module ports rather than re-implementing rules.</note-3>
+    <note-4>Coverage is 621/621 with zero unexplained objects, 21 golden scenarios pass, 10 report fixtures match exactly at zero tolerance and 6 security cases fail closed with a deliberate-regression self-test.</note-4>
+    <note-5>Deferred: print and layout parity, PostgreSQL-backed migration figures (injected figures only) and the thirty-five structured report deferrals.</note-5>
+  </notes>
+  <CrossLink to="UC-008" relation="implements" />
+  <CrossLink to="UC-016" relation="implements" />
+  <CrossLink to="UC-018" relation="implements" />
+  <CrossLink to="UC-020" relation="implements" />
+</M-056>

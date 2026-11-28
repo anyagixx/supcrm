@@ -1,0 +1,25 @@
+{
+  "name": "sup",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SUP modular monolith workspace",
+  "packageManager": "bun@1.4.5",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "bun": ">=1.4.5 <2"
+  },
+  "scripts": {
+    "test": "bun test --isolate",
+    "typecheck": "tsc --noEmit",
+    "mygrace:lint": "mygrace lint --strict --path .",
+    "mygrace:verify": "mygrace verify --module M-001 --path ."
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "mygrace-cli": "github:anyagixx/MyGrace_DS4pro#5aadbf4b60dfd747f64d6821f55d4c29f3c4e46e",
+    "typescript": "5.8.3"
+  }
+}

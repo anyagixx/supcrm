@@ -1,0 +1,61 @@
+<M-014 NAME="ReferenceData" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Manage SUP enumerations, dictionaries, predefined values, custom properties and status metadata.</purpose>
+  <path>packages/domain/src/reference-data/index.ts</path>
+  <source-path>packages/domain/src/reference-data/index.ts</source-path>
+  <test-path>packages/domain/src/reference-data/index.test.ts</test-path>
+  <depends>M-002,M-004,M-005</depends>
+  <verification-ref>V-M-014</verification-ref>
+
+  <annotations>
+    <symbol-createEnumCatalog PURPOSE="Expose the frozen canonical 38-enum/174-value catalogue with strict lookups." />
+    <symbol-createStatusDictionaryService PURPOSE="Keep task, RFC, project, release and calculation statuses distinct." />
+    <symbol-createPredefinedValueRegistry PURPOSE="Resolve owner-scoped presets and reject removed or stale targets." />
+    <symbol-createCustomPropertyService PURPOSE="Validate typed schema-less custom properties isolated by owner and definition." />
+    <symbol-createReferenceCatalogService PURPOSE="Compose catalogue, status, predefined and custom-property services from injected ports." />
+  </annotations>
+
+  <contract>
+    <purpose>Manage SUP enumerations, dictionaries, predefined values, custom properties and status metadata.</purpose>
+    <inputs>
+      <param name="catalogOptions" type="EnumCatalogOptions" description="Optional safe logger; the canonical source catalogue is the fixed SUP_ENUM_SOURCE constant." />
+      <param name="lookup" type="string" description="Enum name plus value name or stable id via getValue; source UUID via getValueBySourceUuid." />
+      <param name="customPropertyInput" type="CustomPropertyDefinitionInput|CustomPropertyValueInput" description="Owner kind/id, definition code and typed string/number/boolean/date/enumRef value." />
+    </inputs>
+    <outputs>
+      <param name="value" type="EnumValueDefinition" description="Frozen enum/value entry with Russian label, ordinal and 1C source UUID." />
+      <param name="status" type="EnumValueDefinition" description="Status entry confined to its own dictionary kind." />
+      <param name="property" type="CustomPropertyValueRecord" description="Validated value isolated by owner kind, owner id and definition code." />
+    </outputs>
+    <errors>
+      <error code="REFERENCEDATA_INVALID_INPUT" description="Malformed catalogue, hierarchy, preset or custom-property input." />
+      <error code="REFERENCEDATA_POLICY_VIOLATION" description="Requested status, preset or property is outside the permitted owner/kind scope." />
+      <error code="UNKNOWN_ENUM|UNKNOWN_ENUM_VALUE" description="Unknown enum or value name, id or source UUID." />
+      <error code="UNKNOWN_STATUS_DICTIONARY|STATUS_VALUE_NOT_IN_DICTIONARY" description="Unknown status dictionary or a value from another dictionary." />
+      <error code="DICTIONARY_*" description="Missing/duplicate dictionary or node, missing parent, or hierarchy cycle." />
+      <error code="PREDEFINED_*" description="Unknown owner/value, duplicate preset, removed or stale preset target." />
+      <error code="CUSTOM_PROPERTY_*" description="Unknown definition/value, type mismatch, invalid enumRef or missing required value." />
+    </errors>
+    <invariants>
+      <invariant-1>The catalogue is exactly 38 enums and 174 values with declaration order, Russian labels, source UUIDs and frozen structures.</invariant-1>
+      <invariant-2>Enum, value, dictionary node and preset lookups fail closed for unknown or removed identifiers.</invariant-2>
+      <invariant-3>Status dictionaries stay distinct and cross-dictionary identifiers are rejected.</invariant-3>
+      <invariant-4>Hierarchies reject self-parent and ancestor cycles before persistence; ordering stays deterministic.</invariant-4>
+      <invariant-5>Custom property types/error codes are runtime-frozen and values never leak owner ids or payloads into logs.</invariant-5>
+    </invariants>
+  </contract>
+
+  <parity-rules>
+    <rule-1>Preserve all 38 enum names, Russian labels, order and source UUID mappings from the read-only dump.</rule-1>
+    <rule-2>Keep task, RFC, project, release and calculation status dictionaries distinct.</rule-2>
+    <rule-3>Support hierarchical dictionaries and custom property sets without schema changes.</rule-3>
+    <rule-4>Reject references to removed or unknown predefined values, including stale list entries.</rule-4>
+  </parity-rules>
+
+  <notes>
+    <note-1>Contract refined under the approved implementation policy to the actual pure-service API; purpose, scope, dependencies and architecture are unchanged.</note-1>
+    <note-2>This module is a side-effect-free reference service: authorization and transactional audit stay with M-003/M-004, so no outbox/atomic-history invariant applies here.</note-2>
+    <note-3>Implementation evidence: 38/174 dump parity verified independently, 24 module tests, strict typecheck, canonical verify and independent review remediation.</note-3>
+  </notes>
+  <CrossLink to="UC-002" relation="implements" />
+  <CrossLink to="UC-018" relation="implements" />
+</M-014>
