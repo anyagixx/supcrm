@@ -19,9 +19,11 @@
 // - Assert committed generated artifact parity and restricted secret sidecars.
 // - Assert secret sentinels never cross the metadata-name/ID boundary.
 // - Assert fixed 621 coverage, exact approved rules, and strict allowlisted fields.
+// - Skip the dump-dependent suites explicitly when the local-only sup_conf_xml dump is absent.
 // END_CHANGE_SUMMARY
 
 import { beforeAll, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,6 +54,21 @@ const SECRET_REFERENCE_PATH = resolve(
   "packages/migration/generated/sup-metadata-crosswalk-secret-refs.json",
 );
 
+// Two-mode suite (M-005). The proprietary `sup_conf_xml/` 1C dump is deliberately excluded from the
+// public repository, so every dump-derived value is loaded once in `beforeAll` and only when
+// `sup_conf_xml/ConfigDumpInfo.xml` (plus its Configuration.xml sibling) is present:
+//   - dump present (local / private CI): all 26 tests execute with the real dump and unchanged
+//     assertions (621 direct objects, exact mappings, canonical artifacts, secret boundary);
+//   - dump absent (public repository): every dump-dependent suite skips with an explicit reason
+//     and one dedicated skipped test names the missing private dump.
+// Nothing is read from the dump at import time, so a missing dump can never crash module loading.
+const DUMP_PRESENT =
+  existsSync(CONFIG_DUMP_PATH) && existsSync(CONFIGURATION_PATH);
+
+/** Exact, machine-visible reason used by the dedicated skipped test in the public repository. */
+const DUMP_UNAVAILABLE_REASON =
+  "sup_conf_xml dump unavailable — M-005 metadata crosswalk requires the private 1C dump";
+
 let configDumpXml: string;
 let configurationXml: string;
 let graphIndexXml: string;
@@ -59,6 +76,9 @@ let parsed: ParsedSupDump;
 let manifest: MetadataCrosswalkManifest;
 
 beforeAll(async () => {
+  if (!DUMP_PRESENT) {
+    return;
+  }
   [configDumpXml, configurationXml, graphIndexXml] = await Promise.all([
     readFile(CONFIG_DUMP_PATH, "utf8"),
     readFile(CONFIGURATION_PATH, "utf8"),
@@ -114,7 +134,7 @@ function replaceObject(
   return { ...source, objects };
 }
 
-describe("M-005 direct metadata coverage", () => {
+describe.skipIf(!DUMP_PRESENT)("M-005 direct metadata coverage", () => {
   test("accounts for exactly 621 unique direct objects including Configuration.SUP", () => {
     expect(parsed.objects).toHaveLength(621);
     expect(manifest.objects).toHaveLength(621);
@@ -204,7 +224,7 @@ describe("M-005 direct metadata coverage", () => {
   });
 });
 
-describe("M-005 corrected and representative mappings", () => {
+describe.skipIf(!DUMP_PRESENT)("M-005 corrected and representative mappings", () => {
   test("preserves every critical corrected mapping", () => {
     const criticalMappings: ReadonlyArray<readonly [string, string, string]> = [
       ["Document", "Задание", "M-021"],
@@ -279,7 +299,7 @@ describe("M-005 corrected and representative mappings", () => {
   });
 });
 
-describe("M-005 deterministic artifacts", () => {
+describe.skipIf(!DUMP_PRESENT)("M-005 deterministic artifacts", () => {
   test("serializes equal manifests byte-for-byte", () => {
     const first = serializeCoverageManifest(manifest);
     const second = serializeCoverageManifest(manifest);
@@ -390,7 +410,7 @@ describe("M-005 deterministic artifacts", () => {
   });
 });
 
-describe("M-005 fail-closed validation", () => {
+describe.skipIf(!DUMP_PRESENT)("M-005 fail-closed validation", () => {
   test("rejects a truncated Configuration.SUP-only manifest despite a matching summary", () => {
     const configurationObject = manifest.objects.find(
       (object) =>
@@ -682,7 +702,7 @@ describe("M-005 fail-closed validation", () => {
   });
 });
 
-describe("M-005 secret boundary and safe logs", () => {
+describe.skipIf(!DUMP_PRESENT)("M-005 secret boundary and safe logs", () => {
   test("sidecar serialization projects opaque references and cannot leak extra fields", () => {
     const sentinel = "SUP_SIDECAR_FIELD_SENTINEL_DO_NOT_SERIALIZE_2b84ef";
     const sidecar = buildSecretReferenceSidecar(parsed);
@@ -765,3 +785,14 @@ describe("M-005 secret boundary and safe logs", () => {
     expect(parseError.message).not.toContain(sentinel);
   });
 });
+
+// Public-repository mode: one dedicated skipped test states the exact missing-dump reason so the
+// skip is machine-visible instead of an unexplained green run. It is not registered when the dump
+// exists, keeping the local suite at exactly the original 26 executing tests.
+if (!DUMP_PRESENT) {
+  describe("M-005 dump-dependent checks (public repository)", () => {
+    test.skip(DUMP_UNAVAILABLE_REASON, () => {
+      // Intentionally empty: the skipped test itself is the evidence that dump-backed checks ran nowhere.
+    });
+  });
+}

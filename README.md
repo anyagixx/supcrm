@@ -94,3 +94,25 @@ ask the controller to review and re-record trust; do not bypass the gate.
 CI installs with `--frozen-lockfile`, runs the TypeScript check, runs all
 implemented workspace tests, and runs strict MyGRACE lint. Tests use reserved
 dummy values, not credentials.
+
+## Public repository and the 1C dump
+
+This repository is published without `sup_conf_xml/`, the exported 1C
+configuration. That dump is proprietary metadata and stays local; it is listed in
+`.gitignore` and must never be pushed.
+
+The parity work is still fully reproducible for anyone holding the dump:
+
+- with `sup_conf_xml/` present, `bun run test` runs the strict parity checks
+  (621/621 metadata coverage, 21 golden scenarios, report fixtures);
+- without it, those dump-dependent checks are skipped with an explicit message
+  (`sup_conf_xml dump unavailable — ...`) instead of failing, and the remaining
+  suite still runs.
+
+To verify parity locally, place the dump at `sup_conf_xml/` in the workspace root
+and run:
+
+```sh
+bun run test
+mygrace ci --path .
+```

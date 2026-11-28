@@ -47,6 +47,7 @@
     <note-3>Dump evidence: the read-only metadata tree enumerates 620 metadata objects plus the configuration root, giving 621 covered objects with zero unexplained exclusions; golden scenarios call the real module ports rather than re-implementing rules.</note-3>
     <note-4>Coverage is 621/621 with zero unexplained objects, 21 golden scenarios pass, 10 report fixtures match exactly at zero tolerance and 6 security cases fail closed with a deliberate-regression self-test.</note-4>
     <note-5>Deferred: print and layout parity, PostgreSQL-backed migration figures (injected figures only) and the thirty-five structured report deferrals.</note-5>
+    <note-7>The public repository excludes sup_conf_xml, so the dump-dependent inventory, coverage, reconciliation and gate checks skip with an explicit message when the dump is absent while golden scenarios, report comparison, security and log-hygiene checks always run.</note-7>
   </notes>
   <CrossLink to="UC-008" relation="implements" />
   <CrossLink to="UC-016" relation="implements" />

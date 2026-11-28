@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   buildCoverageManifest,
@@ -40,8 +40,10 @@ import {
   runReportComparison,
   runSecuritySelfTest,
   snapshotFromReportQuery,
+  type CoverageReport,
   type CoverageRegistry,
   type GoldenScenario,
+  type MetadataInventory,
   type ParityGateInput,
   type SecurityProbe,
   type SecurityProbeInput,
@@ -67,25 +69,75 @@ const REQUIRED_MARKERS: readonly string[] = [SCENARIO_MARKER, SECURITY_MARKER];
 
 const ALL_MARKERS = new Set<string>(Object.values(PARITY_LOG_MARKERS));
 
-const parsedDump = parseSupDump({
-  configDumpXml: readFileSync(join(DUMP_ROOT, "ConfigDumpInfo.xml"), "utf8"),
-  configurationXml: readFileSync(join(DUMP_ROOT, "Configuration.xml"), "utf8"),
-});
-const tree = readSupDumpTree(DUMP_ROOT);
-const inventory = buildMetadataInventory({
-  tree,
-  configuration: parsedDump.configuration,
-});
-const manifest: MetadataCrosswalkManifest = buildCoverageManifest({
-  parsed: parsedDump,
-  graphIndexXml: readFileSync(GRAPH_INDEX, "utf8"),
-});
-const registry = buildCoverageRegistry({ manifest });
-const coverage = evaluateCoverage({
-  inventory,
-  registry,
-  expectedTotal: SUP_METADATA_OBJECT_COUNT,
-});
+// Two-mode suite (M-056). The proprietary `sup_conf_xml/` 1C dump is deliberately excluded from
+// the public repository, so every dump-derived value is loaded lazily on first use and only when
+// `sup_conf_xml/ConfigDumpInfo.xml` (plus its Configuration.xml sibling) is present:
+//   - dump present (local / private CI): all 30 tests execute with the real dump and unchanged
+//     assertions (620 metadata objects, 621 total, 2207 directories, 2222 files, 621/621 coverage);
+//   - dump absent (public repository): the four dump-dependent describes skip with an explicit
+//     reason and one dedicated skipped test names the missing private dump. Golden scenarios,
+//     report comparison, security and markers/log hygiene still run.
+// Nothing is read from the dump at import time, so a missing dump can never crash module loading.
+const DUMP_TRIGGER_FILE = join(DUMP_ROOT, "ConfigDumpInfo.xml");
+const DUMP_CONFIGURATION_FILE = join(DUMP_ROOT, "Configuration.xml");
+const DUMP_PRESENT =
+  existsSync(DUMP_TRIGGER_FILE) && existsSync(DUMP_CONFIGURATION_FILE);
+
+/** Exact, machine-visible reason used by the dedicated skipped test in the public repository. */
+const DUMP_UNAVAILABLE_REASON =
+  "sup_conf_xml dump unavailable — parity inventory/coverage/reconciliation checks require the private 1C dump";
+
+interface DumpContext {
+  readonly parsedDump: ReturnType<typeof parseSupDump>;
+  readonly tree: ReturnType<typeof readSupDumpTree>;
+  readonly inventory: MetadataInventory;
+  readonly manifest: MetadataCrosswalkManifest;
+  readonly registry: CoverageRegistry;
+  readonly coverage: CoverageReport;
+}
+
+let dumpContext: DumpContext | null = null;
+
+/**
+ * Loads the read-only dump evidence once, on demand. Callers are the dump-dependent tests only;
+ * the dump-independent suites never touch this function.
+ */
+function requireDumpContext(): DumpContext {
+  if (!DUMP_PRESENT) {
+    throw new Error(DUMP_UNAVAILABLE_REASON);
+  }
+  if (dumpContext !== null) {
+    return dumpContext;
+  }
+  const parsedDump = parseSupDump({
+    configDumpXml: readFileSync(DUMP_TRIGGER_FILE, "utf8"),
+    configurationXml: readFileSync(DUMP_CONFIGURATION_FILE, "utf8"),
+  });
+  const tree = readSupDumpTree(DUMP_ROOT);
+  const inventory = buildMetadataInventory({
+    tree,
+    configuration: parsedDump.configuration,
+  });
+  const manifest: MetadataCrosswalkManifest = buildCoverageManifest({
+    parsed: parsedDump,
+    graphIndexXml: readFileSync(GRAPH_INDEX, "utf8"),
+  });
+  const registry = buildCoverageRegistry({ manifest });
+  const coverage = evaluateCoverage({
+    inventory,
+    registry,
+    expectedTotal: SUP_METADATA_OBJECT_COUNT,
+  });
+  dumpContext = Object.freeze({
+    parsedDump,
+    tree,
+    inventory,
+    manifest,
+    registry,
+    coverage,
+  });
+  return dumpContext;
+}
 
 function captureLogger(): {
   readonly messages: string[];
@@ -161,8 +213,9 @@ function findScenario(id: string): GoldenScenario {
   return scenario;
 }
 
-describe("M-056 dump metadata inventory", () => {
+describe.skipIf(!DUMP_PRESENT)("M-056 dump metadata inventory", () => {
   test("enumerates the dump tree deterministically with exact per-kind counts", () => {
+    const { inventory, parsedDump } = requireDumpContext();
     const second = buildMetadataInventory({
       tree: readSupDumpTree(DUMP_ROOT),
       configuration: parsedDump.configuration,
@@ -253,8 +306,9 @@ describe("M-056 dump metadata inventory", () => {
   });
 });
 
-describe("M-056 metadata coverage", () => {
+describe.skipIf(!DUMP_PRESENT)("M-056 metadata coverage", () => {
   test("proves 621/621 coverage with zero unexplained objects", () => {
+    const { coverage } = requireDumpContext();
     expect(coverage.total).toBe(621);
     expect(coverage.covered).toBe(621);
     expect(coverage.excluded).toBe(0);
@@ -276,6 +330,7 @@ describe("M-056 metadata coverage", () => {
   });
 
   test("fails with an uncovered object when a module assignment is removed", () => {
+    const { inventory, registry } = requireDumpContext();
     const reduced: CoverageRegistry = {
       assignments: registry.assignments.slice(1),
       exclusions: registry.exclusions,
@@ -297,6 +352,7 @@ describe("M-056 metadata coverage", () => {
   });
 
   test("accepts an explicit approved exclusion and still reaches 621/621", () => {
+    const { inventory, registry } = requireDumpContext();
     const removed = registry.assignments[0];
     if (removed === undefined) throw new Error("Missing assignment.");
     const excluded: CoverageRegistry = {
@@ -325,6 +381,7 @@ describe("M-056 metadata coverage", () => {
   });
 
   test("rejects an exclusion without reason or approval reference", () => {
+    const { inventory, registry } = requireDumpContext();
     const removed = registry.assignments[0];
     if (removed === undefined) throw new Error("Missing assignment.");
     const report = evaluateCoverage({
@@ -351,6 +408,7 @@ describe("M-056 metadata coverage", () => {
   });
 
   test("detects duplicate, unknown and total-mismatch registry problems", () => {
+    const { inventory, registry } = requireDumpContext();
     const first = registry.assignments[0];
     if (first === undefined) throw new Error("Missing assignment.");
     const duplicated = evaluateCoverage({
@@ -668,10 +726,9 @@ describe("M-056 security suite", () => {
   });
 });
 
-describe("M-056 migration reconciliation", () => {
-  const expected = inventoryReconciliationFigures(inventory);
-
+describe.skipIf(!DUMP_PRESENT)("M-056 migration reconciliation", () => {
   test("matches the imported counts and totals exactly", () => {
+    const expected = inventoryReconciliationFigures(requireDumpContext().inventory);
     const report = reconcileMigrationTotals({
       expected,
       imported: expected,
@@ -684,6 +741,7 @@ describe("M-056 migration reconciliation", () => {
   });
 
   test("classifies missing, extra and value mismatch with zero tolerance", () => {
+    const expected = inventoryReconciliationFigures(requireDumpContext().inventory);
     const imported = expected.slice(1).map((figure) => ({ ...figure }));
     const first = expected[0];
     if (first === undefined) throw new Error("Missing figure.");
@@ -704,6 +762,7 @@ describe("M-056 migration reconciliation", () => {
   });
 
   test("rejects duplicated figures and non-canonical numbers", () => {
+    const expected = inventoryReconciliationFigures(requireDumpContext().inventory);
     const first = expected[0];
     if (first === undefined) throw new Error("Missing figure.");
     const duplicated = reconcileMigrationTotals({
@@ -726,8 +785,9 @@ describe("M-056 migration reconciliation", () => {
   });
 });
 
-describe("M-056 parity gate", () => {
+describe.skipIf(!DUMP_PRESENT)("M-056 parity gate", () => {
   async function passingInputs(): Promise<ParityGateInput> {
+    const { coverage, inventory } = requireDumpContext();
     const suite = createParitySuite();
     const snapshots = await reportSnapshots();
     return {
@@ -766,6 +826,7 @@ describe("M-056 parity gate", () => {
 
   test("fails with actionable failures when coverage is incomplete", async () => {
     const inputs = await passingInputs();
+    const { inventory, registry } = requireDumpContext();
     const uncovered = evaluateCoverage({
       inventory,
       registry: {
@@ -882,3 +943,15 @@ describe("M-056 markers and log hygiene", () => {
     );
   });
 });
+
+// Public-repository mode: one dedicated skipped test states the exact missing-dump reason so the
+// skip is machine-visible instead of an unexplained green run. It is not registered when the dump
+// exists, keeping the local suite at exactly the original 30 executing tests.
+if (!DUMP_PRESENT) {
+  describe("M-056 dump-dependent checks (public repository)", () => {
+    test.skip(DUMP_UNAVAILABLE_REASON, () => {
+      // Intentionally empty: the skipped test itself is the evidence that private dump checks ran nowhere.
+    });
+  });
+}
+

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   formatDecimal,
@@ -36,6 +36,31 @@ import {
 // ---------------------------------------------------------------------------
 
 const TENANT = "tenant-sup";
+
+// Two-mode suite (M-053). The proprietary `sup_conf_xml/` 1C dump is deliberately excluded from the
+// public repository, so the only real-dump read (the Reports folder enumeration) is detected once
+// and skipped explicitly when the private dump is absent:
+//   - dump present (local / private CI): all 41 tests execute with unchanged assertions;
+//   - dump absent (public repository): the single dump-dependent test skips with an explicit
+//     reason and one dedicated skipped test names the missing private dump. The other 40 tests
+//     still run because they assert the recorded 45-report evidence, not the dump files.
+// Nothing is read from the dump at import time, so a missing dump can never crash module loading.
+const SUP_CONF_XML_DIR = join(
+  import.meta.dir,
+  "..",
+  "..",
+  "..",
+  "..",
+  "sup_conf_xml",
+);
+const DUMP_REPORTS_DIR = join(SUP_CONF_XML_DIR, "Reports");
+const DUMP_AVAILABLE =
+  existsSync(join(SUP_CONF_XML_DIR, "ConfigDumpInfo.xml")) &&
+  existsSync(DUMP_REPORTS_DIR);
+
+/** Exact, machine-visible reason used by the dedicated skipped test in the public repository. */
+const DUMP_UNAVAILABLE_REASON =
+  "sup_conf_xml dump unavailable — report registry completeness requires the private 1C dump";
 
 interface CapturedLogger extends DatabaseLogger {
   readonly messages: string[];
@@ -88,17 +113,11 @@ function buildAnalytics(
 }
 
 function dumpReportFolders(): readonly string[] {
-  const reportsDir = join(
-    import.meta.dir,
-    "..",
-    "..",
-    "..",
-    "..",
-    "sup_conf_xml",
-    "Reports",
-  );
+  if (!DUMP_AVAILABLE) {
+    return Object.freeze([]);
+  }
   return Object.freeze(
-    readdirSync(reportsDir, { withFileTypes: true })
+    readdirSync(DUMP_REPORTS_DIR, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
       .sort(),
@@ -118,13 +137,16 @@ const MARCH = Object.freeze({ from: "2024-03-01", to: "2024-03-31" });
 // ---------------------------------------------------------------------------
 
 describe("report registry completeness", () => {
-  test("enumerates every real Reports folder and nothing else", () => {
-    const folders = dumpReportFolders();
-    expect(folders.length).toBe(45);
-    expect(folders).toEqual(
-      [...DUMP_REPORT_SOURCES.map((entry) => entry.sourceName)].sort(),
-    );
-  });
+  test.skipIf(!DUMP_AVAILABLE)(
+    "enumerates every real Reports folder and nothing else",
+    () => {
+      const folders = dumpReportFolders();
+      expect(folders.length).toBe(45);
+      expect(folders).toEqual(
+        [...DUMP_REPORT_SOURCES.map((entry) => entry.sourceName)].sort(),
+      );
+    },
+  );
 
   test("registry has exactly one definition per dump report in dump order", () => {
     expect(REPORT_REGISTRY.length).toBe(45);
@@ -1085,3 +1107,14 @@ describe("markers and log hygiene", () => {
     expect(logger.messages).toEqual([]);
   });
 });
+
+// Public-repository mode: one dedicated skipped test states the exact missing-dump reason so the
+// skip is machine-visible instead of an unexplained green run. It is not registered when the dump
+// exists, keeping the local suite at exactly the original 41 executing tests.
+if (!DUMP_AVAILABLE) {
+  describe("report registry completeness (public repository)", () => {
+    test.skip(DUMP_UNAVAILABLE_REASON, () => {
+      // Intentionally empty: the skipped test itself is the evidence that the dump enumeration ran nowhere.
+    });
+  });
+}
