@@ -73,3 +73,17 @@ verbatim (commented-out budget checks stay inactive, dump quirks recorded);
 1C user↔employee crosswalk supplied by composition; external/client identities and
 hierarchical access groups; PostgreSQL-backed search and full-text extraction;
 billing/payroll notification kinds (no dump sender exists).
+
+
+## Demo stand (live)
+
+- URL: http://2.29.123.24 (plain HTTP on port 80; Caddy in front of API + web)
+- Stack: `deploy/docker-compose.yml` — PostgreSQL 16, one-shot migrate + seed, API, web (Vite build served by Caddy), Caddy
+- Data: deterministic `sup-stand-v1` seed, 76,179 rows / 63 tables, 720 tasks across all 12 statuses, 24 months of work, billing, payroll, leave, problems, comments
+- Demo logins (password `sup-stand-2026`, see `deploy/README.md`): `demo.manager`, `demo.developer`, `demo.support`, `demo.client`, `demo.finance`, `demo.admin`
+- Health: `/healthz`, `/readyz`; API under `/api/v1`; smoke: `BASE_URL=http://2.29.123.24 SUP_DEMO_PASSWORD=sup-stand-2026 ./deploy/smoke.sh` → **18/18 checks pass**
+- Reset: `docker compose -f deploy/docker-compose.yml run --rm seed` (idempotent; recreates the same dataset)
+
+Operational notes:
+- The stand runs on a 2 vCPU / 3.7 GB VPS with the image built on the host; deploy by rsyncing the repo to `/opt/supcrm/app` and running compose.
+- The database password and session secret live only in `/opt/supcrm/app/deploy/.env` (mode 600); demo password is documented and intended for the stand only.

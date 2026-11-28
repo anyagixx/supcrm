@@ -19,6 +19,12 @@
 // END_MODULE_MAP
 
 // START_CHANGE_SUMMARY
+// 2026-11-29 | M-067 stand reference-port wiring.
+// - Supply the SQL-backed task/project/RFC/problem/release reference ports from ./reference-ports instead of letting
+//   the domain defaults (NO_SYSTEM_PORT, NO_RFC_PORT, ACCEPT_ALL_*) answer validation: a seeded task transition no
+//   longer fails with an unknown systemId and creation/update paths see the seeded systems and rows.
+// - Allocate task numbers in their own driver transaction instead of calling foundation.withTransaction() from inside
+//   the task unit of work, which M-002 rejects as a nested independent transaction.
 // 2026-11-29 | M-067 stand wiring.
 // - Bind every delivery transaction manager to one M-002 unit of work so task/RFC/project/problem/release writes and
 //   their histories commit atomically; task numbers allocate through their own scoped transaction.
@@ -104,7 +110,12 @@ import {
   createEmptyLeaveNotifications,
   createEmptyWorkloadSnapshots,
   createLeaveReferencePorts,
+  createProblemReferencePorts,
+  createProjectReferencePorts,
+  createReleaseReferencePorts,
+  createRfcReferencePorts,
   createStandSql,
+  createTaskReferencePorts,
   createTimeTrackingReferencePorts,
   type StandSql,
 } from "./reference-ports";
@@ -388,15 +399,36 @@ export function createStandServices(options: CreateStandServicesOptions): StandC
   );
 
   const taskNumbers: TaskNumberAllocator = Object.freeze({
-    allocate: async (input: { readonly tenantId: string }): Promise<string> =>
-      options.foundation.withTransaction(async (unitOfWork) =>
-        createProjectRfcTaskRepositories(unitOfWork, deliveryOptions).taskNumbers.allocate(
-          input,
-        ),
-      ),
+    allocate: async (input: { readonly tenantId: string }): Promise<string> => {
+      // Task creation calls allocate() from inside its unit of work. M-002 rejects a nested
+      // foundation.withTransaction(), so the allocator opens its own driver transaction instead; the advisory lock
+      // still serializes numbers per tenant and a failed task write leaves only a harmless number gap.
+      const connection = await options.pgClient.connect();
+      try {
+        const transaction = await connection.begin();
+        try {
+          const number = await createProjectRfcTaskRepositories(
+            transaction,
+            deliveryOptions,
+          ).taskNumbers.allocate(input);
+          await transaction.commit();
+          return number;
+        } catch (error) {
+          await transaction.rollback();
+          throw error;
+        }
+      } finally {
+        await connection.close();
+      }
+    },
   });
 
   const readPorts = createReportingFinanceReadPorts(financeOptions);
+  const taskReferences = createTaskReferencePorts(sql);
+  const projectReferences = createProjectReferencePorts(sql);
+  const rfcReferences = createRfcReferencePorts(sql);
+  const problemReferences = createProblemReferencePorts(sql);
+  const releaseReferences = createReleaseReferencePorts(sql);
   const billingPorts = createBillingReferencePorts(sql);
   const timeReferences = createTimeTrackingReferencePorts(sql);
   const leaveReferences = createLeaveReferencePorts(sql);
@@ -406,26 +438,54 @@ export function createStandServices(options: CreateStandServicesOptions): StandC
     transactions: deliveryTaskTx,
     clock,
     numbers: taskNumbers,
+    rfcs: taskReferences.rfcs,
+    projects: taskReferences.projects,
+    clients: taskReferences.clients,
+    employees: taskReferences.employees,
+    clientEmployees: taskReferences.clientEmployees,
+    systems: taskReferences.systems,
+    references: taskReferences.references,
     ...(logger === undefined ? {} : { logger }),
   });
   const projects = createProjectManagement({
     transactions: projectsTx,
     clock,
+    counterparties: projectReferences.counterparties,
+    employees: projectReferences.employees,
+    clientEmployees: projectReferences.clientEmployees,
+    contracts: projectReferences.contracts,
+    organizations: projectReferences.organizations,
+    systems: projectReferences.systems,
     ...(logger === undefined ? {} : { logger }),
   });
   const rfcs = createRfcManagement({
     transactions: rfcsTx,
     clock,
+    projects: rfcReferences.projects,
+    counterparties: rfcReferences.counterparties,
+    employees: rfcReferences.employees,
+    references: rfcReferences.references,
+    tasks: rfcReferences.tasks,
     ...(logger === undefined ? {} : { logger }),
   });
   const problems = createProblemManagement({
     transactions: problemsTx,
     clock,
+    tasks: problemReferences.tasks,
+    rfcs: problemReferences.rfcs,
+    projects: problemReferences.projects,
+    references: problemReferences.references,
+    employees: problemReferences.employees,
     ...(logger === undefined ? {} : { logger }),
   });
   const releases = createReleaseManagement({
     transactions: releasesTx,
     clock,
+    systems: releaseReferences.systems,
+    tasks: releaseReferences.tasks,
+    rfcs: releaseReferences.rfcs,
+    projects: releaseReferences.projects,
+    references: releaseReferences.references,
     ...(logger === undefined ? {} : { logger }),
   });
   const timeTracking = createTimeTracking({

@@ -116,3 +116,11 @@ and run:
 bun run test
 mygrace ci --path .
 ```
+
+## Demo stand
+
+The current demo environment is reachable at http://2.29.123.24. It runs the
+Docker Compose stack from `deploy/` (PostgreSQL 16, migrations, deterministic
+seed, API, web, Caddy). Demo accounts and the reset procedure are documented in
+[deploy/README.md](deploy/README.md); the stand smoke test is
+`BASE_URL=http://2.29.123.24 SUP_DEMO_PASSWORD=<demo password> ./deploy/smoke.sh`.

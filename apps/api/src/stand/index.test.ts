@@ -13,7 +13,15 @@ import {
   createInMemoryIdentityRepository,
 } from "@sup/domain/identity";
 import { createStandAuthPort, createStandServices } from "./composition";
-import { createStandSql } from "./reference-ports";
+import {
+  createProblemReferencePorts,
+  createProjectReferencePorts,
+  createReleaseReferencePorts,
+  createRfcReferencePorts,
+  createStandSql,
+  createTaskReferencePorts,
+  type StandSql,
+} from "./reference-ports";
 import {
   DEMO_STAND_LOG_MARKERS,
   STAND_ERROR_CODES,
@@ -667,5 +675,402 @@ describe("M-067 composition wiring (offline)", () => {
     await expect(auth.authenticateMutation("short", "")).rejects.toMatchObject({
       code: "DOMAINHTTP_UNAUTHENTICATED",
     });
+  });
+});
+
+/**
+ * Offline proof that the delivery reference ports translate seeded M-060 rows into the exact reference shapes the
+ * M-020/M-021/M-022/M-024/M-025 domains expect. A fake SQL client records every statement; no PostgreSQL is opened.
+ */
+describe("M-067 delivery reference ports (SQL mapping)", () => {
+  interface SqlCall {
+    readonly sql: string;
+    readonly params: readonly unknown[];
+  }
+
+  function fakeSql(
+    handler: (statement: string, params: readonly unknown[]) => readonly Record<string, unknown>[],
+  ): { readonly sql: StandSql; readonly calls: SqlCall[] } {
+    const calls: SqlCall[] = [];
+    const sql = {
+      rows: async (statement: string, params: readonly unknown[] = []) => {
+        calls.push({ sql: statement, params });
+        return handler(statement, params);
+      },
+    } as unknown as StandSql;
+    return { sql, calls };
+  }
+
+  const TENANT = "11111111-1111-4111-8111-111111111111";
+
+  test("task ports map RFC, project, client, employee and system-team columns", async () => {
+    const fake = fakeSql((statement, params) => {
+      if (statement.includes("FROM client_systems s")) {
+        return params[1] === "system-1"
+          ? [
+              { system_id: "system-1", role: "executor", employee_id: "emp-programmer" },
+              { system_id: "system-1", role: "manager", employee_id: "emp-manager" },
+            ]
+          : [];
+      }
+      if (statement.includes("FROM rfcs")) {
+        return [
+          {
+            id: "rfc-1",
+            client_id: "cp-1",
+            project_id: "project-1",
+            system_id: "system-1",
+            status: "ВРаботе",
+          },
+        ];
+      }
+      if (statement.includes("FROM projects")) {
+        return [
+          {
+            id: "project-1",
+            client_id: "cp-1",
+            responsible_employee_id: "emp-manager",
+            status: "ВРаботе",
+            financial_approved: true,
+          },
+        ];
+      }
+      if (statement.includes("FROM employees")) {
+        return [{ id: "emp-manager", is_trainee: true }];
+      }
+      if (statement.includes("FROM counterparties")) return [{ present: 1 }];
+      if (statement.includes("FROM client_employees")) return [{ present: 1 }];
+      if (statement.includes("FROM databases")) return [{ present: 1 }];
+      if (statement.includes("FROM identity_users")) return [{ present: 1 }];
+      return [];
+    });
+    const ports = createTaskReferencePorts(fake.sql);
+
+    await expect(ports.rfcs.get({ tenantId: TENANT, rfcId: "rfc-1" })).resolves.toEqual({
+      rfcId: "rfc-1",
+      clientId: "cp-1",
+      projectId: "project-1",
+      systemId: "system-1",
+      status: "ВРаботе",
+    });
+    await expect(ports.projects.get({ tenantId: TENANT, projectId: "project-1" })).resolves.toEqual({
+      projectId: "project-1",
+      clientId: "cp-1",
+      responsibleEmployeeId: "emp-manager",
+      status: "ВРаботе",
+      financialApproved: true,
+    });
+    await expect(
+      ports.systems.get({ tenantId: TENANT, systemId: "system-1" }),
+    ).resolves.toEqual({
+      systemId: "system-1",
+      managerEmployeeId: "emp-manager",
+      programmerEmployeeId: "emp-programmer",
+      analystEmployeeId: null,
+      curatorEmployeeId: null,
+      initiatorEmployeeId: null,
+    });
+    // A missing system yields null (never a fabricated team), which is what made the transition fail before wiring.
+    await expect(
+      ports.systems.get({ tenantId: TENANT, systemId: "missing" }),
+    ).resolves.toBeNull();
+    await expect(ports.clients.exists({ tenantId: TENANT, clientId: "cp-1" })).resolves.toBe(true);
+    await expect(
+      ports.employees.get({ tenantId: TENANT, employeeId: "emp-manager" }),
+    ).resolves.toEqual({ employeeId: "emp-manager", isTrainee: true });
+    await expect(
+      ports.clientEmployees.exists({ tenantId: TENANT, clientEmployeeId: "ce-1" }),
+    ).resolves.toBe(true);
+    await expect(
+      ports.references.exists({ tenantId: TENANT, kind: "database", id: "db-1" }),
+    ).resolves.toBe(true);
+    await expect(
+      ports.references.exists({ tenantId: TENANT, kind: "user", id: "user-1" }),
+    ).resolves.toBe(true);
+
+    const before = fake.calls.length;
+    // Call/work-type dictionaries do not exist in M-060: the typed default accepts instead of blocking seeded writes.
+    await expect(
+      ports.references.exists({ tenantId: TENANT, kind: "call", id: "call-1" }),
+    ).resolves.toBe(true);
+    await expect(
+      ports.references.exists({ tenantId: TENANT, kind: "workType", id: "work-1" }),
+    ).resolves.toBe(true);
+    expect(fake.calls).toHaveLength(before);
+
+    for (const call of fake.calls) {
+      expect(call.sql).toContain("tenant_id = $1");
+      expect(call.params[0]).toBe(TENANT);
+    }
+  });
+
+  test("project ports describe systems deterministically and check each seeded reference table", async () => {
+    const fake = fakeSql((statement, params) => {
+      if (statement.includes("ANY($2::uuid[])")) {
+        return [
+          { system_id: "system-b", role: "executor", employee_id: "emp-b" },
+          { system_id: "system-a", role: "manager", employee_id: "emp-a" },
+          { system_id: "system-a", role: "executor", employee_id: "emp-a2" },
+        ];
+      }
+      if (statement.includes("FROM client_systems")) {
+        return params[1] === "system-a" ? [{ present: 1 }] : [];
+      }
+      if (statement.includes("FROM counterparties")) return [{ present: 1 }];
+      if (statement.includes("FROM employees")) return [{ present: 1 }];
+      if (statement.includes("FROM client_employees")) return [{ present: 1 }];
+      if (statement.includes("FROM contracts")) return [{ present: 1 }];
+      if (statement.includes("FROM organizations")) return [{ present: 1 }];
+      return [];
+    });
+    const ports = createProjectReferencePorts(fake.sql);
+
+    const described = await ports.systems.describe({
+      tenantId: TENANT,
+      systemIds: ["system-b", "system-a"],
+    });
+    expect(described.map((row) => row.systemId)).toEqual(["system-a", "system-b"]);
+    expect(described[0]).toEqual({
+      systemId: "system-a",
+      managerEmployeeId: "emp-a",
+      programmerEmployeeId: "emp-a2",
+      analystEmployeeId: null,
+      curatorEmployeeId: null,
+      initiatorEmployeeId: null,
+    });
+    expect(described[1]?.managerEmployeeId).toBeNull();
+    await expect(
+      ports.systems.describe({ tenantId: TENANT, systemIds: [] }),
+    ).resolves.toEqual([]);
+    await expect(
+      ports.systems.exists({ tenantId: TENANT, systemId: "system-a" }),
+    ).resolves.toBe(true);
+    await expect(
+      ports.systems.exists({ tenantId: TENANT, systemId: "system-c" }),
+    ).resolves.toBe(false);
+    for (const port of [
+      ports.counterparties.exists({ tenantId: TENANT, counterpartyId: "cp-1" }),
+      ports.employees.exists({ tenantId: TENANT, employeeId: "emp-1" }),
+      ports.clientEmployees.exists({ tenantId: TENANT, clientEmployeeId: "ce-1" }),
+      ports.contracts.exists({ tenantId: TENANT, contractId: "contract-1" }),
+      ports.organizations.exists({ tenantId: TENANT, organizationId: "org-1" }),
+    ]) {
+      await expect(port).resolves.toBe(true);
+    }
+  });
+
+  test("RFC ports map project hours/executors, child tasks and the documented counterparty default", async () => {
+    const fake = fakeSql((statement, params) => {
+      if (statement.includes("FROM projects p")) {
+        return params[1] === "project-1"
+          ? [
+              {
+                id: "project-1",
+                client_id: "cp-1",
+                contract_id: null,
+                is_internal: false,
+                financial_approved: true,
+                agreed_hours: "10000.00",
+                executor_ids: ["emp-1", "emp-2"],
+              },
+            ]
+          : [];
+      }
+      if (statement.includes("FROM counterparties")) return [{ id: "cp-1" }];
+      if (statement.includes("FROM employees")) return [{ present: 1 }];
+      if (statement.includes("FROM client_systems")) return [{ present: 1 }];
+      if (statement.includes("FROM contracts")) return [{ present: 1 }];
+      if (statement.includes("FROM organizations")) return [{ present: 1 }];
+      if (statement.includes("FROM identity_users")) return [{ present: 1 }];
+      if (statement.includes("FROM tasks")) {
+        return [
+          {
+            id: "task-1",
+            rfc_id: "rfc-1",
+            status: "ВРаботе",
+            is_deleted: false,
+            client_time_minutes: 90,
+            actual_responsible_minutes: 30,
+            actual_executor_minutes: 45,
+          },
+          {
+            id: "task-2",
+            rfc_id: "rfc-1",
+            status: "Сделано",
+            is_deleted: true,
+            client_time_minutes: "0",
+            actual_responsible_minutes: 0,
+            actual_executor_minutes: 0,
+          },
+        ];
+      }
+      return [];
+    });
+    const ports = createRfcReferencePorts(fake.sql);
+
+    const project = await ports.projects.get({ tenantId: TENANT, projectId: "project-1" });
+    expect(project).toEqual({
+      projectId: "project-1",
+      clientId: "cp-1",
+      contractId: null,
+      isInternal: false,
+      financialApproved: true,
+      agreedHours: expect.objectContaining({ coefficient: 1_000_000n, scale: 2 }),
+      executorEmployeeIds: ["emp-1", "emp-2"],
+    });
+    await expect(
+      ports.projects.get({ tenantId: TENANT, projectId: "missing" }),
+    ).resolves.toBeNull();
+    await expect(
+      ports.counterparties.get({ tenantId: TENANT, counterpartyId: "cp-1" }),
+    ).resolves.toEqual({ counterpartyId: "cp-1", paymentByRfc: false });
+    await expect(
+      ports.employees.exists({ tenantId: TENANT, employeeId: "emp-1" }),
+    ).resolves.toBe(true);
+    await expect(
+      ports.references.exists({ tenantId: TENANT, kind: "system", id: "system-1" }),
+    ).resolves.toBe(true);
+    await expect(
+      ports.references.exists({ tenantId: TENANT, kind: "user", id: "user-1" }),
+    ).resolves.toBe(true);
+
+    const tasks = await ports.tasks.listByRfc({ tenantId: TENANT, rfcId: "rfc-1" });
+    expect(tasks).toHaveLength(2);
+    expect(tasks[0]).toEqual({
+      taskId: "task-1",
+      rfcId: "rfc-1",
+      status: "ВРаботе",
+      isDeleted: false,
+      linkedBy: "basis",
+      clientMinutes: 90n,
+      responsibleActualMinutes: 30n,
+      executorActualMinutes: 45n,
+      curatorActualMinutes: 0n,
+    });
+    expect(tasks[1]?.isDeleted).toBe(true);
+  });
+
+  test("problem and release ports map activity, org gap and project system projections", async () => {
+    const fake = fakeSql((statement, params) => {
+      if (statement.includes("FROM tasks")) {
+        return [
+          {
+            id: "task-1",
+            client_id: "cp-1",
+            system_id: "system-1",
+            project_id: "project-1",
+            type: null,
+            status: "ВРаботе",
+          },
+        ];
+      }
+      if (statement.includes("FROM rfcs")) {
+        return [
+          { id: "rfc-1", client_id: "cp-1", system_id: "system-1", project_id: "project-1" },
+        ];
+      }
+      if (statement.includes("FROM projects p")) {
+        return params[1] === "project-no-system"
+          ? [{ id: "project-no-system", client_id: "cp-1", system_id: null }]
+          : [{ id: "project-1", client_id: "cp-1", system_id: "system-1" }];
+      }
+      if (statement.includes("FROM employees")) {
+        if (params[1] === "emp-missing") return [];
+        return params[1] === "emp-dismissed"
+          ? [{ id: "emp-dismissed", employment_status: "dismissed" }]
+          : [{ id: "emp-active", employment_status: "active" }];
+      }
+      if (statement.includes("FROM client_systems")) {
+        return params[1] === "system-1"
+          ? [{ id: "system-1", client_id: "cp-1", release_policy: true }]
+          : [];
+      }
+      if (statement.includes("FROM counterparties")) return [{ present: 1 }];
+      if (statement.includes("FROM databases")) return [{ present: 1 }];
+      return [];
+    });
+
+    const problems = createProblemReferencePorts(fake.sql);
+    await expect(
+      problems.tasks.get({ tenantId: TENANT, taskId: "task-1" }),
+    ).resolves.toEqual({
+      taskId: "task-1",
+      clientId: "cp-1",
+      systemId: "system-1",
+      projectId: "project-1",
+    });
+    await expect(
+      problems.rfcs.get({ tenantId: TENANT, rfcId: "rfc-1" }),
+    ).resolves.toEqual({
+      rfcId: "rfc-1",
+      clientId: "cp-1",
+      systemId: "system-1",
+      projectId: "project-1",
+    });
+    await expect(
+      problems.projects.get({ tenantId: TENANT, projectId: "project-1" }),
+    ).resolves.toEqual({ projectId: "project-1", clientId: "cp-1", systemId: "system-1" });
+    await expect(
+      problems.projects.get({ tenantId: TENANT, projectId: "project-no-system" }),
+    ).resolves.toEqual({ projectId: "project-no-system", clientId: "cp-1", systemId: null });
+    await expect(
+      problems.employees.get({ tenantId: TENANT, employeeId: "emp-active" }),
+    ).resolves.toEqual({ employeeId: "emp-active", organizationId: null, isActive: true });
+    await expect(
+      problems.employees.get({ tenantId: TENANT, employeeId: "emp-dismissed" }),
+    ).resolves.toEqual({ employeeId: "emp-dismissed", organizationId: null, isActive: false });
+    await expect(
+      problems.references.exists({ tenantId: TENANT, kind: "counterparty", id: "cp-1" }),
+    ).resolves.toBe(true);
+    await expect(
+      problems.references.exists({ tenantId: TENANT, kind: "system", id: "system-1" }),
+    ).resolves.toBe(true);
+
+    const releases = createReleaseReferencePorts(fake.sql);
+    await expect(
+      releases.systems.get({ tenantId: TENANT, systemId: "system-1" }),
+    ).resolves.toEqual({ systemId: "system-1", clientId: "cp-1", releasePolicy: true });
+    await expect(
+      releases.systems.get({ tenantId: TENANT, systemId: "missing" }),
+    ).resolves.toBeNull();
+    await expect(
+      releases.tasks.get({ tenantId: TENANT, taskId: "task-1" }),
+    ).resolves.toEqual({
+      taskId: "task-1",
+      clientId: "cp-1",
+      systemId: "system-1",
+      projectId: "project-1",
+      type: "",
+      status: "ВРаботе",
+    });
+    await expect(
+      releases.rfcs.get({ tenantId: TENANT, rfcId: "rfc-1" }),
+    ).resolves.toEqual({
+      rfcId: "rfc-1",
+      clientId: "cp-1",
+      systemId: "system-1",
+      projectId: "project-1",
+    });
+    await expect(
+      releases.projects.get({ tenantId: TENANT, projectId: "project-1" }),
+    ).resolves.toEqual({ projectId: "project-1", clientId: "cp-1", systemId: "system-1" });
+    // A project without a project_systems link is reported as "no reference" instead of an empty uuid.
+    await expect(
+      releases.projects.get({ tenantId: TENANT, projectId: "project-no-system" }),
+    ).resolves.toBeNull();
+    await expect(
+      releases.references.exists({ tenantId: TENANT, kind: "client", id: "cp-1" }),
+    ).resolves.toBe(true);
+    await expect(
+      releases.references.exists({ tenantId: TENANT, kind: "employee", id: "emp-missing" }),
+    ).resolves.toBe(false);
+    await expect(
+      releases.references.exists({ tenantId: TENANT, kind: "database", id: "db-1" }),
+    ).resolves.toBe(true);
+
+    for (const call of fake.calls) {
+      expect(call.sql).toContain("tenant_id = $1");
+      expect(call.params[0]).toBe(TENANT);
+    }
   });
 });

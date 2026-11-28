@@ -58,7 +58,16 @@ export function createDomainRoutes(options: CreateDomainRoutesOptions): OpenAPIH
   });
 
   app.use("*", domainCorrelationMiddleware());
-  app.use("/api/v1/*", domainAuthMiddleware(context.auth));
+  // Session routes are owned by M-007 and mounted before this app; the domain middleware must not shadow them.
+  const authMiddleware = domainAuthMiddleware(context.auth);
+  app.use("/api/v1/*", async (context, next) => {
+    const path = context.req.path;
+    if (path === "/api/v1/session/login" || path === "/api/v1/session/logout" || path === "/api/v1/session/rotate") {
+      await next();
+      return;
+    }
+    return authMiddleware(context, next);
+  });
   app.onError(domainErrorHandler(logger));
   app.notFound(domainNotFoundHandler(logger));
 

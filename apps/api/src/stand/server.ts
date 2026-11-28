@@ -292,11 +292,13 @@ export async function bootstrapStand(options: {
     );
   }
 
+  let seedPlan: ReturnType<typeof createSeedPlan> | null = null;
   const runSeedTotals = { inserted: 0, updated: 0, skipped: 0 };
   if (environment.seedOnBoot || environment.mode === "seed-only") {
     const plan = createSeedPlan(environment.seedProfile, environment.seedKey, {
       logger: databaseLogger,
     });
+    seedPlan = plan;
     const report = await runSeed({ executor: client, plan, logger: databaseLogger });
     runSeedTotals.inserted = report.totals.inserted;
     runSeedTotals.updated = report.totals.updated;
@@ -305,20 +307,6 @@ export async function bootstrapStand(options: {
       `[DemoStandDeployment][StandServer][BLOCK_SEED] seed inserted=${String(
         report.totals.inserted,
       )} updated=${String(report.totals.updated)} skipped=${String(report.totals.skipped)}`,
-    );
-    const verification = await verifySeed({ executor: client, plan, logger: databaseLogger });
-    if (!verification.ok) {
-      throw new DemoStandError(
-        "DEMOSTAND_PRECONDITION_FAILED",
-        "The deterministic seed verification failed; the dataset is incomplete.",
-        "seed",
-        verification.failures.map((failure) => failure.name),
-      );
-    }
-    logger.info(
-      `[DemoStandDeployment][StandServer][BLOCK_VERIFY_SEED] verified ${String(
-        verification.checks.length,
-      )} checks`,
     );
   }
 
@@ -337,6 +325,44 @@ export async function bootstrapStand(options: {
       .map((account) => account.login)
       .join(", ")}`,
   );
+
+  // The deterministic seed verification runs after the demo bootstrap because the demo accounts are durable,
+  // deterministic rows in the same tenant. Their exact deltas are added to the seeded expectations so a first boot
+  // and a re-run of the one-shot seed service both verify identically.
+  if (seedPlan !== null) {
+    const internalAccounts = DEMO_ACCOUNT_DEFINITIONS.filter((account) => account.kind === "internal").length;
+    const clientAccounts = DEMO_ACCOUNT_DEFINITIONS.filter((account) => account.kind === "client").length;
+    const seedCounts = seedPlan.expectations.counts;
+    const expectations = {
+      ...seedPlan.expectations,
+      counts: {
+        ...seedCounts,
+        identity_users: (seedCounts["identity_users"] ?? 0) + DEMO_ACCOUNT_DEFINITIONS.length,
+        identity_user_roles: (seedCounts["identity_user_roles"] ?? 0) + DEMO_ACCOUNT_DEFINITIONS.length,
+        employees: (seedCounts["employees"] ?? 0) + internalAccounts,
+        client_employees: (seedCounts["client_employees"] ?? 0) + clientAccounts,
+      },
+    };
+    const verification = await verifySeed({
+      executor: client,
+      plan: seedPlan,
+      expectations,
+      logger: databaseLogger,
+    });
+    if (!verification.ok) {
+      throw new DemoStandError(
+        "DEMOSTAND_PRECONDITION_FAILED",
+        "The deterministic seed verification failed; the dataset is incomplete.",
+        "seed",
+        verification.failures.map((failure) => failure.name),
+      );
+    }
+    logger.info(
+      `[DemoStandDeployment][StandServer][BLOCK_VERIFY_SEED] verified ${String(
+        verification.checks.length,
+      )} checks`,
+    );
+  }
 
   const identityRepository = createIdentityRepositories(client, {
     tenantId: tenant.tenantId,
@@ -385,8 +411,6 @@ export async function bootstrapStand(options: {
     auth,
     logger: databaseLogger,
   });
-  compositionRoot.app.route("/", domainRoutes);
-
   const app = new Hono();
   const startedAt = Date.now();
   app.get("/healthz", (context) =>
@@ -431,7 +455,10 @@ export async function bootstrapStand(options: {
       200,
     ),
   );
-  app.all("*", (context) => compositionRoot.app.fetch(context.req.raw));
+  // Domain routes own absolute /api/v1 paths (mounted first so they win over the M-007 notFound handler);
+  // M-007 session/probe routes are relative (/v1/session, /health, /ready) and are mounted under /api.
+  app.route("/", domainRoutes);
+  app.route("/api", compositionRoot.app);
 
   return Object.freeze({
     app,

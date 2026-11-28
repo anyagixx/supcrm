@@ -211,18 +211,17 @@ PY
     fi
   fi
 
-  request GET /api/v1/reports "" "${MANAGER_TOKEN}"
+  # Reporting endpoints require finance-level grants (payroll:read); prefer the finance demo session.
+  REPORT_TOKEN="${TOKENS[finance]:-${MANAGER_TOKEN}}"
+  REPORT_CSRF="${CSRF[finance]:-}"
+  request GET /api/v1/reports "" "${REPORT_TOKEN}"
   if expect_status "list report definitions" 200; then
     REPORT_ID="$(jget "${BODY}" "0.id")"
     if [[ -z "${REPORT_ID}" ]]; then
-      fail "report query: no report definition for the manager role"
+      fail "report query: no report definition for the reporting role"
     else
-      REPORT_BODY="$(python3 - "${REPORT_ID}" <<'PY'
-import json, sys
-print(json.dumps({"reportId": sys.argv[1], "limit": 10}))
-PY
-)"
-      request POST /api/v1/reports/query "${REPORT_BODY}" "${MANAGER_TOKEN}" "" "smoke-report-0001"
+      REPORT_BODY="$(python3 -c 'import json,sys; print(json.dumps({"reportId": sys.argv[1], "limit": 10}))' "${REPORT_ID}")"
+      request POST /api/v1/reports/query "${REPORT_BODY}" "${REPORT_TOKEN}" "${REPORT_CSRF}" "smoke-report-0001"
       expect_status "execute a report query" 200 || true
     fi
   fi
