@@ -9,12 +9,12 @@ lives in the MyGRACE indexes (`docs/graph-index.xml`, `docs/plan-index.xml`,
 | Gate | Command | Result |
 | --- | --- | --- |
 | Types | `bun run typecheck` | exit 0 |
-| Tests | `bun run test` (`bun test --isolate`) | **1259 pass / 0 fail**, 39 files |
-| Per-module verify | `mygrace verify --module M-XXX --path .` × 39 | **39/39 ok** |
+| Tests | `bun run test` (`bun test --isolate`) | **1445 pass / 0 fail** (42 dtype/dump skips), 47 files |
+| Per-module verify | `mygrace verify --module M-XXX --path .` × 47 | **47/47 ok** |
 | Integrity | `mygrace lint --strict --path .` | 0 errors / 0 warnings |
 | Quality gate | `mygrace ci --path .` | **CI PASS** |
 
-`bun test --isolate` is the repository test command: the web suites install their
+Live PostgreSQL adapter and seed suites run when `DATABASE_URL` is set (CI provides a PostgreSQL 16 service); the private 1C dump is optional and only needed for parity inventory checks. `bun test --isolate` is the repository test command: the web suites install their
 own jsdom globals, so files must run in isolated global objects.
 
 ## Delivered scope

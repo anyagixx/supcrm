@@ -762,10 +762,11 @@ export function createTaskReferencePorts(sql: StandSql): TaskReferencePorts {
           return true;
         }
         const table = input.kind === "database" ? "databases" : "identity_users";
+        const activity = input.kind === "database" ? " AND is_deleted = false" : "";
         const rows = await sql.rows(
           `SELECT 1 AS present
              FROM ${table}
-            WHERE tenant_id = $1 AND id = $2
+            WHERE tenant_id = $1 AND id = $2${activity}
             LIMIT 1`,
           [input.tenantId, input.id],
         );
@@ -950,10 +951,11 @@ export function createRfcReferencePorts(sql: StandSql): RfcReferencePorts {
               : input.kind === "organization"
                 ? "organizations"
                 : "identity_users";
+        const activity = input.kind === "user" ? "" : " AND is_deleted = false";
         const rows = await sql.rows(
           `SELECT 1 AS present
              FROM ${table}
-            WHERE tenant_id = $1 AND id = $2
+            WHERE tenant_id = $1 AND id = $2${activity}
             LIMIT 1`,
           [input.tenantId, input.id],
         );

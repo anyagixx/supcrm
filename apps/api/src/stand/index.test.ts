@@ -1,7 +1,9 @@
 // START_MODULE_CONTRACT (PURPOSE, SCOPE, DEPENDS, LINKS)
 // PURPOSE: Verify the M-067 stand logic with injected fakes: configuration validation, ordered plan with health gates,
-//          smoke failure reporting, reset idempotency, secret-free artifacts and marker hygiene.
-// SCOPE: Pure unit tests over apps/api/src/stand/index.ts; no Docker, network, PostgreSQL or filesystem access.
+//          smoke failure reporting, reset idempotency, secret-free artifacts, marker hygiene and the SQL-backed
+//          delivery reference ports.
+// SCOPE: Pure unit tests over apps/api/src/stand/index.ts and ./reference-ports.ts; no Docker, network, PostgreSQL or
+//        filesystem access (the reference-port tests use a fake SQL client).
 // DEPENDS: M-067 stand module only.
 // LINKS: docs/modules/M-067.xml; docs/verification/V-M-067.xml.
 // END_MODULE_CONTRACT
