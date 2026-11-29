@@ -8,7 +8,8 @@ import { checkPermissionAccess } from "@sup/web/shell";
 import type { ActorDto } from "@sup/web/shell";
 import type {
   FinancePeriod,
-  FinanceViewStatus,
+  FinanceReconciliationDiagnostic,
+  ReconciliationView,
   ReportQueryDeferred,
   ReportQueryResult,
   ReportQuerySuccess,
@@ -400,63 +401,146 @@ export function labelTimeSheetStatus(status: TimeSheetStatus | null | undefined)
 }
 
 // ---------------------------------------------------------------------------
-// Reconciliation status
+// Reconciliation status (authoritative M-033/M-030 result, no derived margin proxy)
 // ---------------------------------------------------------------------------
 
-export type FinanceReconciliationTone = "pending" | "unavailable" | "empty" | "gap" | "reconciled";
+export type FinanceReconciliationTone = "pending" | "empty" | "reconciled" | "mismatch" | "unavailable";
 
-export interface FinanceReconciliationState {
+export interface FinanceReconciliationPanelState {
   readonly tone: FinanceReconciliationTone;
   readonly label: string;
   readonly detail: string;
+  /** Non-null only for the typed 409 mismatch envelope. */
+  readonly diagnostic: FinanceReconciliationDiagnostic | null;
+  readonly retryable: boolean;
 }
 
-const RECONCILIATION_LEDGER_NOTE =
-  "Отдельная сверка с реестром операций M-030 в M-065 не экспонирована; статус отражает только маржинальный отчёт.";
-
-export interface ReconciliationInput {
-  readonly loading: boolean;
-  readonly failed: boolean;
-  readonly status: FinanceViewStatus | undefined;
-  readonly unmatchedTaskCount: number | undefined;
+export interface ReconciliationPanelInput {
+  readonly pending: boolean;
+  readonly error: unknown;
+  readonly view: ReconciliationView | undefined;
 }
 
-export function resolveReconciliationStatus(input: ReconciliationInput): FinanceReconciliationState {
-  if (input.loading) {
+interface ReconciliationDetailEntry {
+  readonly field: string;
+  readonly message: string;
+}
+
+function reconciliationDetailEntry(value: unknown): ReconciliationDetailEntry | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const rawField = record["field"] ?? record["path"];
+  const message = record["message"];
+  if (typeof rawField !== "string" || typeof message !== "string") return null;
+  const field = rawField.replace(/^\//u, "");
+  if (field.length === 0 || !DECIMAL_PATTERN.test(message)) return null;
+  return { field, message };
+}
+
+// START_CONTRACT: parseReconciliationMismatch
+/**
+ * Read the exact diagnostic carried by the 409 reconciliation envelope produced by M-073.
+ * Only the four known decimal fields are accepted; any other payload is ignored.
+ */
+export function parseReconciliationMismatch(error: unknown): FinanceReconciliationDiagnostic | null {
+  if (typeof error !== "object" || error === null) return null;
+  const record = error as Record<string, unknown>;
+  const status = record["status"];
+  const code = record["code"];
+  if (status !== 409 && code !== "DOMAINHTTP_VERSION_CONFLICT") return null;
+  const stream = record["field"];
+  if (stream !== "income" && stream !== "expense") return null;
+  const details = record["details"];
+  if (!Array.isArray(details)) return null;
+  const values = new Map<string, string>();
+  for (const entry of details) {
+    const parsed = reconciliationDetailEntry(entry);
+    if (parsed !== null) values.set(parsed.field, parsed.message);
+  }
+  const viewTotal = values.get("viewTotal");
+  const ledgerTotal = values.get("ledgerTotal");
+  const difference = values.get("difference");
+  const tolerance = values.get("tolerance");
+  if (
+    viewTotal === undefined ||
+    ledgerTotal === undefined ||
+    difference === undefined ||
+    tolerance === undefined
+  ) {
+    return null;
+  }
+  return Object.freeze({ stream, viewTotal, ledgerTotal, difference, tolerance });
+}
+// END_CONTRACT: parseReconciliationMismatch
+
+// START_CONTRACT: resolveReconciliationPanel
+/**
+ * Map the authoritative reconcile query state to the five explicit panel states. A typed 409
+ * mismatch keeps its exact diagnostic; a transport/policy failure stays retryable and never
+ * falls back to a derived margin proxy.
+ */
+export function resolveReconciliationPanel(
+  input: ReconciliationPanelInput,
+): FinanceReconciliationPanelState {
+  if (input.pending) {
     return {
       tone: "pending",
       label: "Сверка выполняется…",
-      detail: "Ожидание маржинального отчёта за выбранный период.",
+      detail: "Выполняется сверка представлений с оборотами реестра операций M-030.",
+      diagnostic: null,
+      retryable: false,
     };
   }
-  if (input.failed || input.status === undefined) {
+  if (input.error !== null && input.error !== undefined) {
+    const diagnostic = parseReconciliationMismatch(input.error);
+    if (diagnostic !== null) {
+      return {
+        tone: "mismatch",
+        label:
+          diagnostic.stream === "income"
+            ? "Расхождение при сверке: доходы"
+            : "Расхождение при сверке: расходы",
+        detail: `Представление не совпадает с оборотами реестра M-030 при допуске ${formatMoney(diagnostic.tolerance)}.`,
+        diagnostic,
+        retryable: false,
+      };
+    }
     return {
       tone: "unavailable",
       label: "Сверка недоступна",
-      detail: "Не удалось получить маржинальный отчёт за выбранный период.",
+      detail: "Не удалось получить результат сверки с реестром M-030 за выбранный период.",
+      diagnostic: null,
+      retryable: true,
     };
   }
-  if (input.status === "no-data") {
+  const view = input.view;
+  if (view === undefined) {
+    return {
+      tone: "pending",
+      label: "Сверка выполняется…",
+      detail: "Ожидание результата сверки с реестром операций M-030.",
+      diagnostic: null,
+      retryable: false,
+    };
+  }
+  if (view.status === "no-data") {
     return {
       tone: "empty",
       label: "Нет данных за период",
-      detail: `Маржинальный отчёт не содержит строк за выбранный период. ${RECONCILIATION_LEDGER_NOTE}`,
-    };
-  }
-  const unmatched = input.unmatchedTaskCount ?? 0;
-  if (unmatched > 0) {
-    return {
-      tone: "gap",
-      label: `Расхождение: ${formatCount(unmatched)} задач без себестоимости`,
-      detail: `Выручка по этим задачам не сопоставлена с расходом. ${RECONCILIATION_LEDGER_NOTE}`,
+      detail: "За выбранный период нет ни строк представлений, ни оборотов реестра M-030.",
+      diagnostic: null,
+      retryable: false,
     };
   }
   return {
     tone: "reconciled",
-    label: "Сверено по маржинальному отчёту",
-    detail: `Все строки выручки сопоставлены с себестоимостью. ${RECONCILIATION_LEDGER_NOTE}`,
+    label: "Сверено с реестром M-030",
+    detail: `Суммы представлений совпадают с оборотами реестра при допуске ${formatMoney(view.tolerance)}. Строк реестра: ${formatCount(view.ledgerLineCount)}.`,
+    diagnostic: null,
+    retryable: false,
   };
 }
+// END_CONTRACT: resolveReconciliationPanel
 
 // ---------------------------------------------------------------------------
 // Reports

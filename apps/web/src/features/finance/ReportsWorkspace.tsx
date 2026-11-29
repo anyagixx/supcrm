@@ -1,7 +1,8 @@
 /**
  * Reports workspace for M-070: server-filtered catalogue, one executed query and two honest
  * outcomes — ported reports render exact rows, structured deferrals render their reason and
- * blockers and never an empty success table.
+ * blockers and never an empty success table. M-074 adds an extra name column only when the
+ * server row carries a resolved `<columnId>Name` value.
  */
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -19,6 +20,7 @@ import type {
 import { FinanceErrorState, FinanceNote, FinanceStatus } from "./AsyncState";
 import { FinanceTable, type FinanceTableColumn } from "./FinanceTable";
 import {
+  EMPTY_CELL,
   FINANCE_AUDIT_MARKERS,
   formatCount,
   formatDateOnly,
@@ -206,12 +208,27 @@ function DeferredResult({ result }: { readonly result: ReportQueryDeferred }) {
 }
 
 function PortedResult({ result }: { readonly result: ReportQuerySuccess }) {
-  const columns: readonly FinanceTableColumn<ReportRow>[] = result.columns.map((column) => ({
-    id: column.id,
-    title: column.title,
-    align: column.alignment === "right" ? "end" : "start",
-    value: (row: ReportRow) => formatReportCell(column, row.values[column.id] ?? null),
-  }));
+  // M-074: dynamic report columns never change, but a resolved `<columnId>Name` value renders an
+  // additional name column right after its source; rows without a name keep the exact server columns.
+  const columns: FinanceTableColumn<ReportRow>[] = [];
+  for (const column of result.columns) {
+    columns.push({
+      id: column.id,
+      title: column.title,
+      align: column.alignment === "right" ? "end" : "start",
+      value: (row: ReportRow) => formatReportCell(column, row.values[column.id] ?? null),
+    });
+    const nameId = `${column.id}Name`;
+    const hasName = result.rows.some((row) => typeof row.values[nameId] === "string");
+    if (hasName) {
+      columns.push({
+        id: nameId,
+        title: `${column.title} (наименование)`,
+        align: "start",
+        value: (row: ReportRow) => row.values[nameId] ?? EMPTY_CELL,
+      });
+    }
+  }
 
   const totals: Record<string, string> = {};
   for (const column of result.columns) {

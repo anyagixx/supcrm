@@ -37,7 +37,7 @@
 
   <notes>
     <note-0>Implementation evidence: 40 Bun tests, all green against a live PostgreSQL 16 database (task lifecycle, history, ledger replace/reversal, client-change propagation and leave movements exercised).</note-0>
-    <note-00>Deferred ports are reported with reasons: workload snapshots, attendance history and leave notifications need additional tables; transaction managers stay with the composition root.</note-00>
+    <note-00>Workload snapshots, attendance history and leave notifications are now bound by migration 017 and the M-075 repositories; transaction managers stay with the composition root.</note-00>
     <note-1>Ledger dimensions and resources keep the dump-derived scales validated by M-030.</note-1>
     <note-2>Service colours and status enumerations remain owned by M-014; adapters store canonical identifiers.</note-2>
     <note-3>Integration tests run against PostgreSQL in CI and skip explicitly when DATABASE_URL is absent.</note-3>

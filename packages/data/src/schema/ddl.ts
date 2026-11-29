@@ -15,8 +15,11 @@ import {
 } from "../foundation/index";
 import {
   FOUNDATION_MANAGED_TABLES,
+  LATE_TABLE_GROUPS,
   MIGRATION_GROUPS,
   SCHEMA_CONTEXTS,
+  listTableGroups,
+  type MigrationGroup,
   type SchemaContextName,
 } from "./contexts";
 import {
@@ -370,7 +373,7 @@ function contextOf(name: string): SchemaContextName {
 export function listTableMetadata(): readonly TableMetadata[] {
   const tables: TableMetadata[] = [];
   const seen = new Set<string>();
-  for (const group of MIGRATION_GROUPS) {
+  for (const group of listTableGroups()) {
     for (const table of group.tables) {
       const name = getTableConfig(table).name;
       if (seen.has(name)) {
@@ -466,14 +469,14 @@ const CLIENT_SCOPE_COLUMN: Readonly<Record<string, string>> = Object.freeze({
   search_documents: "counterparty_id",
 });
 
-function rlsStatements(): readonly string[] {
+function rlsStatements(groups: readonly MigrationGroup[] = MIGRATION_GROUPS): readonly string[] {
   const statements: string[] = [];
   const tenantColumn = quoteIdentifier("tenant_id");
   const tenantExpression = `${tenantColumn} = current_setting('${RLS_POLICY_MODEL.tenantSetting}', true)::uuid`;
   const globalExpression = `${tenantExpression} OR ${tenantColumn} = '${GLOBAL_REFERENCE_TENANT_ID}'::uuid`;
   const tenantPolicy = quoteIdentifier(RLS_POLICY_MODEL.tenantPolicy);
   const clientPolicy = quoteIdentifier(RLS_POLICY_MODEL.clientPolicy);
-  for (const group of MIGRATION_GROUPS) {
+  for (const group of groups) {
     for (const table of group.tables) {
       const config = getTableConfig(table);
       if (FOUNDATION_NAMES.has(config.name)) {
@@ -544,6 +547,20 @@ export function buildSchemaMigrations(): readonly Migration[] {
   migrations.push(defineMigration({ id: "014_seed_reference_data", sql: asSqlString(seedStatements()) }));
   migrations.push(defineMigration({ id: "015_row_level_security", sql: asSqlString(rlsStatements()) }));
   migrations.push(defineMigration({ id: "016_search_indexes", sql: asSqlString(SEARCH_STATEMENTS) }));
+
+  // Late additive group (M-075): new tables, their indexes and their own RLS policies in migration 017.
+  // It is appended last so migrations 001-016 and their checksums never change.
+  for (const group of LATE_TABLE_GROUPS) {
+    const statements: string[] = [];
+    for (const table of group.tables) {
+      const name = getTableConfig(table).name;
+      statements.push(renderCreateTable(table, checks.filter((check) => check.table === name), created));
+      statements.push(...renderIndexes(table));
+      created.add(name);
+    }
+    statements.push(...rlsStatements([group]));
+    migrations.push(defineMigration({ id: group.id, sql: asSqlString(statements) }));
+  }
 
   return Object.freeze(migrations);
 }

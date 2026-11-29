@@ -1,8 +1,10 @@
 // START_MODULE_CONTRACT (PURPOSE, SCOPE, DEPENDS, LINKS)
-// PURPOSE: Provide PostgreSQL adapters that satisfy the existing M-020/M-021/M-022/M-024/M-025/M-026/M-027/M-028 ports and the M-030 LedgerStore.
+// PURPOSE: Provide PostgreSQL adapters that satisfy the existing M-020/M-021/M-022/M-024/M-025/M-026/M-027/M-028 ports,
+//          the M-030 LedgerStore and the M-075 persistence-gap ports (workload snapshots, attendance history, leave notifications).
 // SCOPE: Delivery-domain repositories, append-only history, task call links/number allocation, client-change propagation storage, recorder-subordinate ledger movements and aggregates. No HTTP, migrations, connection management, policy or value logging lives here.
-// DEPENDS: M-002 PgClient/PgExecutor contracts; M-060 schema tables; M-020/M-021/M-022/M-024/M-025/M-026/M-027/M-028/M-030 ports.
-// LINKS: docs/modules/M-062.xml; docs/verification/V-M-062.xml
+// DEPENDS: M-002 PgClient/PgExecutor contracts; M-060 schema tables including migration 017;
+//          M-020/M-021/M-022/M-024/M-025/M-026/M-027/M-028/M-030 ports.
+// LINKS: docs/modules/M-062.xml; docs/modules/M-075.xml; docs/verification/V-M-062.xml; docs/verification/V-M-075.xml
 // END_MODULE_CONTRACT
 
 // START_MODULE_MAP
@@ -11,8 +13,9 @@
 // createProblemRepositories -> problem, class, problem-history and link-history repositories
 // createReleaseRepositories -> release, release-history, current-assignment and periodic assignment-history repositories
 // createWorkforceTimeRepositories -> work-entry, daily-report, schedule, daily time/attendance, production-calendar repositories
+// createGapRepositories -> M-075 workload-snapshot, attendance-history and leave-notification repositories
 // createPostgresLedgerStore -> M-030 LedgerStore over ledger_movements/ledger_aggregates inside the caller transaction
-// createDeliveryRepositories -> aggregate bag of every bound delivery adapter plus the ledger store
+// createDeliveryRepositories -> aggregate bag of every bound delivery adapter (including the M-075 gaps) plus the ledger store
 // DELIVERY_PORT_COVERAGE -> bound/deferred port inventory with explicit deferral reasons
 // END_MODULE_MAP
 
@@ -21,8 +24,9 @@
 //   schedules, daily time/attendance, the production calendar, leave and the M-030 ledger store.
 // - Every statement issues SET LOCAL app.tenant_id/app.client_id (RLS), filters tenant_id explicitly and writes
 //   through the caller transaction; optimistic saves use WHERE tenant_id AND id AND version with typed conflicts.
-// - Persist append-only history in platform.history_entries; attendance history, workload snapshots and leave
-//   notifications are deferred because the fixed M-060 schema has no table (or no allowed history entity kind) for them.
+// - Persist append-only history in platform.history_entries.
+// - M-075 closes the three former deferrals: migration 017 adds workload_snapshots, attendance_history_entries and
+//   leave_notifications, and the gaps adapters bind the ports idempotently by their natural keys.
 // - Task client changes re-point work entries through the port transaction; task events use the deduplicated outbox;
 //   task numbers are allocated under a per-tenant transaction advisory lock.
 // - Ledger replace-by-recorder, reversal appends, aggregate upserts/deletes and FOR UPDATE reads preserve M-030 exact decimals.
@@ -60,8 +64,10 @@ import type {
   DailyReportRepository,
   WorkEntryHistoryRepository,
   WorkEntryRepository,
+  WorkloadSnapshotRepository,
 } from "../../../../domain/src/time-tracking/index";
 import type {
+  AttendanceHistoryRepository,
   DailyAttendanceRepository,
   DailyWorkTimeRepository,
   ProductionCalendarRepository,
@@ -70,6 +76,7 @@ import type {
 import type {
   LeaveHistoryRepository,
   LeaveMovementRepository,
+  LeaveNotificationRepository,
   LeaveRequestRepository,
 } from "../../../../domain/src/leave/index";
 import type { LedgerStore } from "../../ledger/index";
@@ -117,6 +124,7 @@ import {
   createLeaveMovementRepository,
   createLeaveRequestRepository,
 } from "./leave";
+import { createGapRepositories } from "./gaps";
 import {
   PostgresDeliveryError,
   isPostgresDeliveryError,
@@ -172,6 +180,18 @@ export {
   UPDATE_LEAVE_REQUEST_SQL,
 } from "./leave";
 export { LEDGER_STORE_SQL_CONTRACT, ledgerAggregateKey, ledgerDimensionKey } from "./ledger";
+export {
+  ATTENDANCE_HISTORY_COLUMNS,
+  LEAVE_NOTIFICATION_COLUMNS,
+  PERSISTENCE_GAP_LOG_MARKERS,
+  UPSERT_WORKLOAD_SNAPSHOT_SQL,
+  WORKLOAD_SNAPSHOT_COLUMNS,
+  createAttendanceHistoryRepository,
+  createGapRepositories,
+  createLeaveNotificationRepository,
+  createWorkloadSnapshotRepository,
+  type GapRepositories,
+} from "./gaps";
 export { SCOPE_SQL } from "./sql";
 
 export interface ProjectRfcTaskRepositories {
@@ -221,6 +241,12 @@ export interface DeliveryRepositories {
     readonly history: LeaveHistoryRepository;
   };
   readonly ledger: LedgerStore;
+  /** M-075: the previously deferred ports, bound by migration 017. */
+  readonly gaps: {
+    readonly workloadSnapshots: WorkloadSnapshotRepository;
+    readonly attendanceHistory: AttendanceHistoryRepository;
+    readonly leaveNotifications: LeaveNotificationRepository;
+  };
 }
 
 export interface DeliveryPortCoverageEntry {
@@ -261,25 +287,10 @@ export const DELIVERY_PORT_COVERAGE: readonly DeliveryPortCoverageEntry[] = Obje
   Object.freeze({ port: "LeaveRequestRepository", status: "bound" as const }),
   Object.freeze({ port: "LeaveMovementRepository", status: "bound" as const }),
   Object.freeze({ port: "LeaveHistoryRepository", status: "bound" as const }),
+  Object.freeze({ port: "WorkloadSnapshotRepository", status: "bound" as const }),
+  Object.freeze({ port: "AttendanceHistoryRepository", status: "bound" as const }),
+  Object.freeze({ port: "LeaveNotificationRepository", status: "bound" as const }),
   Object.freeze({ port: "LedgerStore", status: "bound" as const }),
-  Object.freeze({
-    port: "WorkloadSnapshotRepository",
-    status: "deferred" as const,
-    reason:
-      "The fixed M-060 schema has no workload snapshot table (only work_entries/daily_work_reports), so M-026 workload snapshots cannot be persisted without an approved schema change.",
-  }),
-  Object.freeze({
-    port: "AttendanceHistoryRepository",
-    status: "deferred" as const,
-    reason:
-      "history_entries.entity_kind is CHECK-constrained to project/rfc/task/problem/problemLink/release/releaseAssignment/workEntry/timesheet/payslip/leaveRequest and no attendance history table exists; M-027 history needs an approved schema change.",
-  }),
-  Object.freeze({
-    port: "LeaveNotificationRepository",
-    status: "deferred" as const,
-    reason:
-      "No leave-notification table exists; the platform notifications table is owned by M-040/M-063 with a different recipient-per-row shape and notification-kind enum.",
-  }),
   Object.freeze({
     port: "Projects/Rfc/Task/Problem/Release/TimeTracking/Attendance/Leave TransactionManager",
     status: "deferred" as const,
@@ -405,6 +416,7 @@ export function createDeliveryRepositories(
     releases: createReleaseRepositories(executor, options),
     workforceTime: createWorkforceTimeRepositories(executor, options),
     leave: createLeaveRepositories(executor, options),
+    gaps: createGapRepositories(executor, options),
     ledger: createPostgresLedgerStore({
       tenantId: resolved.tenantId,
       clientId: resolved.clientId,

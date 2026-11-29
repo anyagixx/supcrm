@@ -18,6 +18,7 @@ import {
   ReportingError,
   REPORT_REGISTRY,
   assertGoldenFixture,
+  assertReportCoverage,
   buildReportingTestCalendar,
   createInMemoryReportingPorts,
   createReportingAnalytics,
@@ -181,10 +182,11 @@ describe("report registry completeness", () => {
     const { analytics } = buildAnalytics();
     const stats = analytics.catalog.stats();
     expect(stats.total).toBe(45);
-    expect(stats.ported).toBe(10);
-    expect(stats.deferral).toBe(35);
+    expect(stats.ported).toBe(12);
+    expect(stats.deferral).toBe(33);
     expect(stats.ported + stats.deferral).toBe(stats.total);
     expect(stats.dumpEntryCount).toBe(45);
+    expect(stats.withFixture).toBe(12);
     expect(stats.withGantt).toBe(2);
     expect(stats.withOwnEmployeeScope).toBe(1);
   });
@@ -869,6 +871,127 @@ describe("export descriptors", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Coverage invariant: ported + deferred, every ported report proven by a fixture
+// ---------------------------------------------------------------------------
+
+describe("report coverage invariant", () => {
+  test("ported and deferred entries explain all 45 dump reports with no unexplained entry", () => {
+    const { analytics } = buildAnalytics();
+    const coverage = analytics.catalog.checkCoverage();
+    expect(coverage.ok).toBe(true);
+    expect(coverage.ported + coverage.deferral).toBe(45);
+    expect(coverage.total).toBe(coverage.dumpEntryCount);
+    expect(coverage.entries.length).toBe(45);
+    expect(coverage.unexplained).toEqual([]);
+    expect(coverage.missingFixtures).toEqual([]);
+    expect(coverage.orphanFixtures).toEqual([]);
+    for (const entry of coverage.entries) {
+      if (entry.state === "ported") {
+        expect(entry.evaluator).not.toBeNull();
+        expect(entry.fixtureId).toBe(entry.reportId);
+        expect(entry.reason).toBeNull();
+        expect(entry.blockedBy).toEqual([]);
+      } else {
+        expect(entry.reason?.length ?? 0).toBeGreaterThan(20);
+        expect(entry.blockedBy.length).toBeGreaterThan(0);
+        expect(entry.fixtureId).toBeNull();
+        expect(entry.evaluator).toBeNull();
+      }
+    }
+  });
+
+  test("every ported report has exactly one golden fixture and every fixture targets a ported report", () => {
+    const ported = REPORT_REGISTRY.filter(
+      (definition) => definition.availability.state === "ported",
+    ).map((definition) => definition.id);
+    expect(ported.length).toBe(12);
+    const fixtureIds = REPORT_GOLDEN_FIXTURES.map((fixture) => fixture.reportId);
+    expect(new Set(fixtureIds).size).toBe(fixtureIds.length);
+    for (const reportId of ported) {
+      expect(fixtureIds).toContain(reportId);
+    }
+    for (const fixture of REPORT_GOLDEN_FIXTURES) {
+      const definition = REPORT_REGISTRY.find(
+        (entry) => entry.id === fixture.reportId,
+      );
+      expect(definition?.availability.state).toBe("ported");
+    }
+  });
+
+  test("assertReportCoverage proves the invariant and rejects a missing fixture", () => {
+    const { analytics } = buildAnalytics();
+    const coverage = assertReportCoverage(analytics.catalog);
+    expect(coverage.ok).toBe(true);
+    expect(coverage.ported).toBe(12);
+    expect(coverage.deferral).toBe(33);
+    let caught: unknown;
+    try {
+      assertReportCoverage(
+        analytics.catalog,
+        REPORT_GOLDEN_FIXTURES.slice(1),
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(isReportingError(caught)).toBe(true);
+    expect((caught as ReportingError).code).toBe(
+      "REPORTINGANALYTICS_FIXTURE_MISMATCH",
+    );
+  });
+
+  test("newly ported reports return exact rows and keep their deferred column honest", async () => {
+    for (const reportId of [
+      "billing-task-analysis",
+      "labor-cost-analytics",
+    ]) {
+      const fixture = REPORT_GOLDEN_FIXTURES.find(
+        (entry) => entry.reportId === reportId,
+      );
+      expect(fixture).toBeDefined();
+      if (fixture === undefined) {
+        continue;
+      }
+      const { analytics } = buildAnalytics(fixture.seed);
+      const result = await analytics.queries.execute(adminActor(), {
+        reportId,
+        period: MARCH,
+        limit: REPORTING_MAX_LIMIT,
+      });
+      expect(result.availability).toBe("ported");
+      if (result.availability !== "ported") {
+        continue;
+      }
+      expect(result.status).toBe("ok");
+      expect(result.rows.length).toBeGreaterThan(0);
+      expect(result.page.totalRows).toBe(fixture.expected.rowCount);
+      for (const [columnId, total] of Object.entries(fixture.expected.totals)) {
+        expect(result.totals[columnId]).toBe(total);
+      }
+    }
+    const billingFixture = REPORT_GOLDEN_FIXTURES.find(
+      (entry) => entry.reportId === "billing-task-analysis",
+    );
+    expect(billingFixture).toBeDefined();
+    if (billingFixture === undefined) {
+      return;
+    }
+    const { analytics } = buildAnalytics(billingFixture.seed);
+    const billing = await analytics.queries.execute(adminActor(), {
+      reportId: "billing-task-analysis",
+      period: MARCH,
+      limit: REPORTING_MAX_LIMIT,
+    });
+    if (billing.availability !== "ported") {
+      return;
+    }
+    for (const row of billing.rows) {
+      expect(row.values["acceptanceDate"]).toBeNull();
+    }
+    expect(Object.hasOwn(billing.totals, "acceptanceDate")).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Structured deferrals
 // ---------------------------------------------------------------------------
 
@@ -876,7 +999,7 @@ describe("structured deferrals", () => {
   test("every deferral returns its evidence, reason and blocked-by list without rows", async () => {
     const { analytics } = buildAnalytics();
     const deferrals = deferralDefinitions();
-    expect(deferrals.length).toBe(35);
+    expect(deferrals.length).toBe(33);
     for (const definition of deferrals) {
       const result = await analytics.queries.execute(adminActor(), {
         reportId: definition.id,

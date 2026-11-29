@@ -1,0 +1,37 @@
+<M-077 NAME="BillingWiring" TYPE="INTEGRATION" STATUS="done">
+  <purpose>Wire contract rates and the ledger engine into the stand so LUVr creation, posting and rates work.</purpose>
+  <path>apps/api/src/stand/composition.ts</path>
+  <source-path>apps/api/src/stand/composition.ts</source-path>
+  <test-path>apps/api/src/stand/index.test.ts</test-path>
+  <depends>M-013,M-030,M-031,M-061,M-062,M-063,M-067</depends>
+  <verification-ref>V-M-077</verification-ref>
+
+  <annotations>
+    <symbol-createStandBillingRatePort PURPOSE="Resolve effective client hour rates through the M-061 rate repository." />
+    <symbol-createStandBillingLedgerPort PURPOSE="Post and unpost timesheet movements through the M-062 ledger store." />
+  </annotations>
+
+  <contract>
+    <purpose>Wire contract rates and the ledger engine into the stand so LUVr creation, posting and rates work.</purpose>
+    <inputs>
+      <param name="executor" type="PgExecutor" description="Transaction-bound stand executor." />
+      <param name="tenantId" type="string" description="Seeded stand tenant." />
+    </inputs>
+    <outputs>
+      <param name="ports" type="BillingPorts" description="Rate and ledger ports accepted by M-031." />
+    </outputs>
+    <errors>
+      <error code="DEMOSTAND_INVALID_INPUT" description="Missing tenant or executor." />
+      <error code="DEMOSTAND_PRECONDITION_FAILED" description="No effective rate for the requested date." />
+    </errors>
+    <invariants>
+      <invariant-1>Posting and unposting stay atomic with the caller transaction.</invariant-1>
+      <invariant-2>Rate resolution uses the business date and never falls back to zero.</invariant-2>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-1>Closes the last two typed gaps of the stand composition reported by M-067.</note-1>
+  </notes>
+  <CrossLink to="UC-015" relation="implements" />
+</M-077>

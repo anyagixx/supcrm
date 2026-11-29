@@ -300,7 +300,7 @@ function featureTransport(): RecordedTransport {
       case "/api/v1/payroll/cost":
         return costView();
       case "/api/v1/admin/audit":
-        throw new DomainHttpTransportError(404, "DOMAINHTTP_NOT_FOUND", "not exposed");
+        return { rows: [], total: 0, limit: 50, offset: 0 };
       default:
         return {};
     }
@@ -907,7 +907,7 @@ describe("HTTP adapter wiring", () => {
     const { transport, requests } = recordingTransport((request) => {
       if (request.path === "/api/v1/admin/jobs") return { inspection: adminInspection(), runs: [] };
       if (request.path === "/api/v1/admin/audit") {
-        throw new DomainHttpTransportError(404, "DOMAINHTTP_NOT_FOUND", "not exposed");
+        return { rows: [], total: 0, limit: 50, offset: 0 };
       }
       return {};
     });
@@ -926,10 +926,7 @@ describe("HTTP adapter wiring", () => {
     await wiring.adapters.admin.listJobs();
     await wiring.adapters.admin.runJob({ jobId: "job-1", runId: "run-1", idempotencyKey: "idem-rerun" });
     await wiring.adapters.admin.setJobEnabled({ jobId: "job-1", enabled: false });
-    const auditFailure = await wiring.adapters.admin.listAudit().then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const auditPage = await wiring.adapters.admin.listAudit();
 
     expect(requests.map((request) => `${request.method} ${request.path}`)).toEqual([
       "GET /api/v1/projects",
@@ -948,7 +945,7 @@ describe("HTTP adapter wiring", () => {
     expect(requests[7]?.headers?.["idempotency-key"]).toBeTruthy();
     expect(requests[7]?.body).toEqual({ enabled: false });
     expect(requests[4]?.query?.search).toBe("admin");
-    expect((auditFailure as { readonly code?: string } | null)?.code).toBe("ADMINWORKSPACE_UNAVAILABLE");
+    expect(auditPage).toEqual({ rows: [], total: 0, limit: 50, offset: 0 });
 
     const standalone = recordingTransport((request) =>
       request.path === "/api/v1/admin/jobs" ? { inspection: adminInspection() } : {},

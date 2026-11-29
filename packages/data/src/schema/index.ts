@@ -16,6 +16,7 @@
 // SCHEMA_LOG_MARKERS -> fixed markers [DatabaseSchema][MigrationPlanner][BLOCK_PLAN_MIGRATIONS],
 //                       [DatabaseSchema][SchemaRegistry][BLOCK_VALIDATE_CONVENTIONS]
 // RLS_POLICY_MODEL / SCHEMA_EXTENSION_REQUIREMENTS -> documented policy and extension decisions
+// LATE_TABLE_GROUPS / listTableGroups -> additive post-016 table group rendered as migration 017 (M-075)
 // END_MODULE_MAP
 
 // START_CHANGE_SUMMARY
@@ -28,6 +29,8 @@
 // - Add typed errors and a convention validator (tenant, uuid id, bigint version, timestamptz audit, exact scale,
 //   minute bigint, date-only date, soft-delete completeness, FK targets, duplicate tables/columns).
 // - Add resolveTableMetadata for repository adapters and keep all logs marker-only (no connection strings or data).
+// - M-075: migration 017 adds workload_snapshots, attendance_history_entries and leave_notifications as an additive
+//   late table group with their own indexes and forced tenant RLS; migrations 001-016 and their checksums stay frozen.
 // - Quote every rendered PostgreSQL identifier (tables, columns, constraints, indexes, policies, seed columns and
 //   search-index expressions) with SQL-standard escaping so reserved words such as right/group cannot break DDL.
 // END_CHANGE_SUMMARY
@@ -38,8 +41,10 @@ import type { DatabaseLogger, Migration } from "../foundation/index";
 import { collectTableViolations, listEnumChecks } from "./conventions";
 import {
   FOUNDATION_MANAGED_TABLES,
+  LATE_TABLE_GROUPS,
   MIGRATION_GROUPS,
   SCHEMA_CONTEXTS,
+  listTableGroups,
   type SchemaContextName,
 } from "./contexts";
 import {
@@ -100,7 +105,7 @@ const SILENT_LOGGER: DatabaseLogger = Object.freeze({ info: () => undefined });
 
 function buildTableMap(): Readonly<Record<string, PgTable>> {
   const tables: Record<string, PgTable> = {};
-  for (const group of MIGRATION_GROUPS) {
+  for (const group of listTableGroups()) {
     for (const table of group.tables) {
       const name = getTableConfig(table).name;
       if (Object.hasOwn(tables, name)) {
@@ -215,7 +220,7 @@ export function collectSchemaViolationRules(
 
 function buildRegistry(): SchemaRegistry {
   const tableList = Object.freeze([
-    ...MIGRATION_GROUPS.flatMap((group) => [...group.tables]),
+    ...listTableGroups().flatMap((group) => [...group.tables]),
     ...FOUNDATION_MANAGED_TABLES,
   ]);
   const tables = buildTableMap();
@@ -250,7 +255,7 @@ export function validateSchemaAgainstFoundation(
 ): SchemaValidationReport {
   const logger = options.logger ?? SILENT_LOGGER;
   const tableList = Object.freeze([
-    ...MIGRATION_GROUPS.flatMap((group) => [...group.tables]),
+    ...listTableGroups().flatMap((group) => [...group.tables]),
     ...FOUNDATION_MANAGED_TABLES,
   ]);
   const tableMap = buildTableMap();
@@ -278,7 +283,7 @@ export function validateSchemaAgainstFoundation(
   }
   return Object.freeze({
     tableCount: tableList.length,
-    migrationCount: MIGRATION_GROUPS.length + 3,
+    migrationCount: MIGRATION_GROUPS.length + LATE_TABLE_GROUPS.length + 3,
     tables: Object.freeze(listTableMetadata()),
     violations: Object.freeze([]),
   });
@@ -320,8 +325,10 @@ export function listMigrations(options: SchemaOptions = {}): readonly Migration[
 
 export {
   MIGRATION_GROUPS,
+  LATE_TABLE_GROUPS,
   SCHEMA_CONTEXTS,
   FOUNDATION_MANAGED_TABLES,
+  listTableGroups,
   type SchemaContextName,
 };
 export { buildSchemaMigrations, listTableMetadata, resolveTableMetadata, tableMetadata };

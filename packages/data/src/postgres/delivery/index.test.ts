@@ -1,13 +1,15 @@
 // START_MODULE_CONTRACT (PURPOSE, SCOPE, DEPENDS, LINKS)
-// PURPOSE: Prove the M-062 delivery adapters' statement shape, tenant scoping, versioning, history and ledger arithmetic, plus live PostgreSQL contract behaviour.
+// PURPOSE: Prove the M-062 delivery adapters' statement shape, tenant scoping, versioning, history and ledger arithmetic,
+//          the M-075 persistence-gap adapters and live PostgreSQL contract behaviour (including migration 017).
 // SCOPE: Pure fake-executor unit tests always run; port contract tests run only when DATABASE_URL is present and otherwise skip with an explicit reason. Live runs use a private sup_test_<random> database from the shared harness.
-// DEPENDS: M-062 adapters; the shared isolated-database harness (M-060 migrations via M-002); PostgreSQL 16 in CI.
-// LINKS: docs/modules/M-062.xml; docs/verification/V-M-062.xml
+// DEPENDS: M-062/M-075 adapters; the shared isolated-database harness (M-060 migrations via M-002); PostgreSQL 16 in CI.
+// LINKS: docs/modules/M-062.xml; docs/modules/M-075.xml; docs/verification/V-M-062.xml; docs/verification/V-M-075.xml
 // END_MODULE_CONTRACT
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PgClient, PgConnection, PgExecutor, PgQueryResult, PgRow, PgTransaction } from "../../foundation/index";
-import { createDatabaseFoundation, parseDecimal } from "../../foundation/index";
+import { MigrationRunner, createDatabaseFoundation, parseDecimal } from "../../foundation/index";
+import { listMigrations } from "../../schema/index";
 import { Client } from "pg";
 import {
   createLiveTestDatabase,
@@ -19,11 +21,13 @@ import {
   DELIVERY_TASK_LOG_MARKERS,
   INSERT_PROJECT_SQL,
   LEDGER_STORE_SQL_CONTRACT,
+  PERSISTENCE_GAP_LOG_MARKERS,
   POSTGRES_LEDGER_LOG_MARKERS,
   PostgresDeliveryError,
   SCOPE_SQL,
   TASK_NUMBER_SQL_CONTRACT,
   UPDATE_PROJECT_SQL,
+  UPSERT_WORKLOAD_SNAPSHOT_SQL,
   createDeliveryRepositories,
   createLeaveRepositories,
   createPostgresLedgerStore,
@@ -58,8 +62,11 @@ import type {
   DailyWorkReport,
   WorkEntry,
   WorkEntryHistoryEntry,
+  WorkloadSnapshot,
 } from "../../../../domain/src/time-tracking/index";
 import type {
+  AttendanceHistoryEntry,
+  AttendanceHistorySnapshot,
   DailyAttendanceRecord,
   DailyWorkTimeRecord,
   ProductionCalendarDayRecord,
@@ -73,6 +80,7 @@ import {
 import type {
   LeaveHistoryEntry,
   LeaveMovement,
+  LeaveNotification,
   LeaveRequest,
 } from "../../../../domain/src/leave/index";
 import { LEAVE_KINDS, LEAVE_REQUEST_STATUSES } from "../../../../domain/src/leave/index";
@@ -969,12 +977,30 @@ describe("M-062 PostgreSQL ledger store", () => {
 
   test("coverage inventory names every deferred port with a reason", () => {
     const deferred = DELIVERY_PORT_COVERAGE.filter((entry) => entry.status === "deferred");
-    expect(deferred.length).toBeGreaterThanOrEqual(3);
+    // M-075 removed the three schema-derived deferrals; only the transaction manager stays deferred.
+    expect(deferred.length).toBe(1);
     for (const entry of deferred) {
       expect(typeof entry.reason).toBe("string");
       expect((entry.reason ?? "").length).toBeGreaterThan(20);
     }
-    expect(DELIVERY_PORT_COVERAGE.some((entry) => entry.port === "LedgerStore" && entry.status === "bound")).toBe(true);
+    for (const port of [
+      "LedgerStore",
+      "WorkloadSnapshotRepository",
+      "AttendanceHistoryRepository",
+      "LeaveNotificationRepository",
+    ]) {
+      expect(DELIVERY_PORT_COVERAGE.some((entry) => entry.port === port && entry.status === "bound")).toBe(true);
+    }
+  });
+
+  test("delivery repositories expose the three M-075 gap ports", () => {
+    const repositories = createDeliveryRepositories(new FakeExecutor(), optionsOf());
+    expect(typeof repositories.gaps.workloadSnapshots.upsert).toBe("function");
+    expect(typeof repositories.gaps.workloadSnapshots.find).toBe("function");
+    expect(typeof repositories.gaps.attendanceHistory.append).toBe("function");
+    expect(typeof repositories.gaps.attendanceHistory.listByRecord).toBe("function");
+    expect(typeof repositories.gaps.leaveNotifications.insert).toBe("function");
+    expect(typeof repositories.gaps.leaveNotifications.findByDedupeKey).toBe("function");
   });
 
   test("ledger SQL contract keeps explicit column lists", () => {
@@ -984,6 +1010,268 @@ describe("M-062 PostgreSQL ledger store", () => {
 
   test("references the shared transaction for arithmetic fixtures", () => {
     expect(transaction.id).toBe("unit");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Unit: M-075 persistence gaps
+// ---------------------------------------------------------------------------
+
+describe("M-075 persistence-gap adapters", () => {
+  test("workload snapshot upsert is tenant scoped, natural-key guarded and marker-logged", async () => {
+    const { messages, logger } = captureLogger();
+    const executor = new FakeExecutor((sql) =>
+      sql.startsWith("INSERT INTO workload_snapshots") ? { rowCount: 1 } : undefined,
+    );
+    const repositories = createDeliveryRepositories(executor, optionsOf({ logger }));
+    const snapshot = workloadSnapshotFixture();
+    await repositories.gaps.workloadSnapshots.upsert(snapshot);
+
+    expect(executor.calls[0]?.sql).toBe(SCOPE_SQL);
+    const insert = executor.sqlCalls(/INSERT INTO workload_snapshots/)[0];
+    expect(insert?.sql).toBe(UPSERT_WORKLOAD_SNAPSHOT_SQL);
+    expect(insert?.sql).toContain("ON CONFLICT (tenant_id, employee_id, period_start, period_end) DO UPDATE");
+    expect(insert?.sql).toContain("WHERE workload_snapshots.version = EXCLUDED.version - 1");
+    expect(insert?.params).toHaveLength(14);
+    expect(insert?.params[1]).toBe(TENANT);
+    expect(insert?.params[5]).toBe(EMPLOYEE);
+    expect(insert?.params[8]).toBe("12.34567");
+    expect(insert?.params[9]).toBe(60n);
+    expect(insert?.params[10]).toBe(12345n);
+    expect(insert?.params[11]).toBeNull();
+    expect(insert?.params[12]).toBe(3n);
+    expect(messages).toContain(`${PERSISTENCE_GAP_LOG_MARKERS.upsertSnapshot} persisted one workload snapshot`);
+  });
+
+  test("workload snapshot replays idempotently and rejects a stale version", async () => {
+    const committed = workloadSnapshotFixture();
+    const replay = new FakeExecutor((sql) => {
+      if (sql.startsWith("INSERT INTO workload_snapshots")) {
+        return { rowCount: 0 };
+      }
+      if (sql.includes("FROM workload_snapshots")) {
+        return { rows: [workloadSnapshotRow(committed)] };
+      }
+      return undefined;
+    });
+    const replayRepos = createDeliveryRepositories(replay, optionsOf());
+    await expect(replayRepos.gaps.workloadSnapshots.upsert(committed)).resolves.toBeUndefined();
+
+    const stale = new FakeExecutor((sql) => {
+      if (sql.startsWith("INSERT INTO workload_snapshots")) {
+        return { rowCount: 0 };
+      }
+      if (sql.includes("FROM workload_snapshots")) {
+        return { rows: [workloadSnapshotRow(committed)] };
+      }
+      return undefined;
+    });
+    const staleRepos = createDeliveryRepositories(stale, optionsOf());
+    await expect(
+      staleRepos.gaps.workloadSnapshots.upsert(workloadSnapshotFixture({ version: 3n })),
+    ).rejects.toMatchObject({ code: "POSTGRESDELIVERY_VERSION_CONFLICT" });
+    await expect(
+      staleRepos.gaps.workloadSnapshots.upsert(workloadSnapshotFixture({ workload: "1.00000" })),
+    ).rejects.toMatchObject({ code: "POSTGRESDELIVERY_VERSION_CONFLICT" });
+  });
+
+  test("workload snapshot reads filter the tenant and map exact values", async () => {
+    const executor = new FakeExecutor((sql) =>
+      sql.includes("FROM workload_snapshots")
+        ? { rows: [workloadSnapshotRow(workloadSnapshotFixture())] }
+        : undefined,
+    );
+    const repositories = createDeliveryRepositories(executor, optionsOf());
+    const found = await repositories.gaps.workloadSnapshots.find(
+      TENANT,
+      EMPLOYEE,
+      "2026-01-01T00:00:00.000Z" as WorkloadSnapshot["periodStart"],
+      "2026-01-31T23:59:59.000Z" as WorkloadSnapshot["periodStart"],
+    );
+    expect(found).toEqual(workloadSnapshotFixture());
+    const list = await repositories.gaps.workloadSnapshots.listByEmployee(TENANT, EMPLOYEE);
+    expect(list).toHaveLength(1);
+    const read = executor.sqlCalls(/FROM workload_snapshots/)[0];
+    expect(read?.sql).toContain("WHERE tenant_id = $1 AND employee_id = $2");
+    expect(read?.params[0]).toBe(TENANT);
+    const listRead = executor.sqlCalls(/FROM workload_snapshots/)[1];
+    expect(listRead?.sql).toContain("ORDER BY period_start ASC, id ASC");
+  });
+
+  test("workload snapshot rejects a foreign tenant before executing SQL", async () => {
+    const executor = new FakeExecutor();
+    const repositories = createDeliveryRepositories(executor, optionsOf());
+    await expect(
+      repositories.gaps.workloadSnapshots.upsert(workloadSnapshotFixture({ tenantId: OTHER_TENANT })),
+    ).rejects.toMatchObject({ code: "POSTGRESDELIVERY_POLICY_VIOLATION" });
+    expect(executor.calls).toHaveLength(0);
+  });
+
+  test("attendance history append derives the employee and business date from the snapshot", async () => {
+    const executor = new FakeExecutor((sql) =>
+      sql.startsWith("INSERT INTO attendance_history_entries") ? { rowCount: 1 } : undefined,
+    );
+    const repositories = createDeliveryRepositories(executor, optionsOf());
+    await repositories.gaps.attendanceHistory.append(attendanceHistoryFixture());
+
+    expect(executor.calls[0]?.sql).toBe(SCOPE_SQL);
+    const insert = executor.sqlCalls(/INSERT INTO attendance_history_entries/)[0];
+    expect(insert?.sql).toContain("ON CONFLICT DO NOTHING");
+    expect(insert?.params[5]).toBe(EMPLOYEE);
+    expect(insert?.params[6]).toBe("daily-attendance");
+    expect(insert?.params[7]).toBe(ATTENDANCE_RECORD_ID);
+    expect(insert?.params[8]).toBe(TODAY);
+    expect(insert?.params[9]).toBe(1n);
+    expect(insert?.params[12]).toBe(ACTOR);
+    const payload = JSON.parse(String(insert?.params[11])) as {
+      before: unknown;
+      after: { kind: string; content: { workDate: string } };
+    };
+    expect(payload.before).toBeNull();
+    expect(payload.after.kind).toBe("daily-attendance");
+    expect(payload.after.content.workDate).toBe(TODAY);
+
+    const schedule = new FakeExecutor((sql) =>
+      sql.startsWith("INSERT INTO attendance_history_entries") ? { rowCount: 1 } : undefined,
+    );
+    const scheduleRepos = createDeliveryRepositories(schedule, optionsOf());
+    await scheduleRepos.gaps.attendanceHistory.append(
+      attendanceHistoryFixture({
+        id: "b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b003",
+        recordKind: "work-schedule",
+        recordId: SCHEDULE_RECORD_ID,
+        after: attendanceScheduleSnapshot(),
+      }),
+    );
+    const scheduleInsert = schedule.sqlCalls(/INSERT INTO attendance_history_entries/)[0];
+    expect(scheduleInsert?.params[8]).toBeNull();
+    expect(scheduleInsert?.params[6]).toBe("work-schedule");
+  });
+
+  test("attendance history replays identical rows and rejects an occupied sequence", async () => {
+    const entry = attendanceHistoryFixture();
+    const replay = new FakeExecutor((sql) => {
+      if (sql.startsWith("INSERT INTO attendance_history_entries")) {
+        return { rowCount: 0 };
+      }
+      if (sql.includes("AND operation = $5 AND version = $6 AND payload = $7::jsonb")) {
+        return { rows: [attendanceHistoryRow(entry)] };
+      }
+      return undefined;
+    });
+    const replayRepos = createDeliveryRepositories(replay, optionsOf());
+    await expect(replayRepos.gaps.attendanceHistory.append(entry)).resolves.toBeUndefined();
+
+    const conflict = new FakeExecutor((sql) => {
+      if (sql.startsWith("INSERT INTO attendance_history_entries")) {
+        return { rowCount: 0 };
+      }
+      if (sql.includes("AND operation = $5 AND version = $6 AND payload = $7::jsonb")) {
+        return { rows: [] };
+      }
+      if (sql.includes("WHERE tenant_id = $1 AND record_kind = $2 AND record_id = $3 AND sequence = $4")) {
+        return { rows: [{ id: entry.id }] };
+      }
+      return undefined;
+    });
+    const conflictRepos = createDeliveryRepositories(conflict, optionsOf());
+    await expect(conflictRepos.gaps.attendanceHistory.append(entry)).rejects.toMatchObject({
+      code: "POSTGRESDELIVERY_POLICY_VIOLATION",
+    });
+  });
+
+  test("attendance history reads map the stored envelope in sequence order", async () => {
+    const entry = attendanceHistoryFixture();
+    const executor = new FakeExecutor((sql) =>
+      sql.includes("FROM attendance_history_entries")
+        ? { rows: [attendanceHistoryRow(entry)] }
+        : undefined,
+    );
+    const repositories = createDeliveryRepositories(executor, optionsOf());
+    const entries = await repositories.gaps.attendanceHistory.listByRecord(
+      TENANT,
+      "daily-attendance",
+      ATTENDANCE_RECORD_ID,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toEqual(entry);
+    const read = executor.sqlCalls(/FROM attendance_history_entries/)[0];
+    expect(read?.sql).toContain("ORDER BY sequence ASC, id ASC");
+    expect(read?.params).toEqual([TENANT, "daily-attendance", ATTENDANCE_RECORD_ID]);
+  });
+
+  test("leave notifications persist a pending intent and dedupe by natural key", async () => {
+    const executor = new FakeExecutor((sql) =>
+      sql.startsWith("INSERT INTO leave_notifications") ? { rowCount: 1 } : undefined,
+    );
+    const repositories = createDeliveryRepositories(executor, optionsOf());
+    const notification = leaveNotificationFixture();
+    await repositories.gaps.leaveNotifications.insert(notification);
+
+    expect(executor.calls[0]?.sql).toBe(SCOPE_SQL);
+    const insert = executor.sqlCalls(/INSERT INTO leave_notifications/)[0];
+    expect(insert?.sql).toContain("ON CONFLICT (tenant_id, dedupe_key) DO NOTHING");
+    expect(insert?.params[1]).toBe(TENANT);
+    expect(insert?.params[5]).toBe(notification.requestId);
+    expect(insert?.params[7]).toBe(EMPLOYEE);
+    expect(insert?.params[8]).toBe("leave-approved");
+    expect(insert?.params[9]).toBeNull();
+    expect(insert?.params[10]).toBe("pending");
+    expect(insert?.params[15]).toBe(NOW);
+    expect(insert?.params[16]).toBeNull();
+    expect(insert?.params[17]).toBeNull();
+    expect(JSON.parse(String(insert?.params[11]))).toEqual([{ kind: "employee", ref: EMPLOYEE }]);
+
+    const replay = new FakeExecutor((sql) => {
+      if (sql.startsWith("INSERT INTO leave_notifications")) {
+        return { rowCount: 0 };
+      }
+      if (sql.includes("FROM leave_notifications")) {
+        return { rows: [leaveNotificationRow(notification)] };
+      }
+      return undefined;
+    });
+    const replayRepos = createDeliveryRepositories(replay, optionsOf());
+    await expect(replayRepos.gaps.leaveNotifications.insert(notification)).resolves.toBeUndefined();
+  });
+
+  test("leave notifications read by dedupe key and tenant deterministically", async () => {
+    const notification = leaveNotificationFixture();
+    const executor = new FakeExecutor((sql) =>
+      sql.includes("FROM leave_notifications") ? { rows: [leaveNotificationRow(notification)] } : undefined,
+    );
+    const repositories = createDeliveryRepositories(executor, optionsOf());
+    const found = await repositories.gaps.leaveNotifications.findByDedupeKey(TENANT, notification.dedupeKey);
+    expect(found).toEqual(notification);
+    const list = await repositories.gaps.leaveNotifications.listByTenant(TENANT);
+    expect(list).toHaveLength(1);
+    const listRead = executor.sqlCalls(/FROM leave_notifications/)[1];
+    expect(listRead?.sql).toContain("ORDER BY occurred_at ASC, id ASC");
+    expect(listRead?.params).toEqual([TENANT]);
+  });
+
+  test("gap repositories reject malformed canonical values before SQL", async () => {
+    const executor = new FakeExecutor();
+    const repositories = createDeliveryRepositories(executor, optionsOf());
+    await expect(
+      repositories.gaps.workloadSnapshots.upsert(workloadSnapshotFixture({ workload: "1e3" })),
+    ).rejects.toMatchObject({ code: "POSTGRESDELIVERY_INVALID_INPUT" });
+    await expect(
+      repositories.gaps.attendanceHistory.append(
+        attendanceHistoryFixture({ operation: "archive" as AttendanceHistoryEntry["operation"] }),
+      ),
+    ).rejects.toMatchObject({ code: "POSTGRESDELIVERY_INVALID_INPUT" });
+    await expect(
+      repositories.gaps.leaveNotifications.insert(
+        leaveNotificationFixture({ kind: "leave-other" as LeaveNotification["kind"] }),
+      ),
+    ).rejects.toMatchObject({ code: "POSTGRESDELIVERY_INVALID_INPUT" });
+    await expect(
+      repositories.gaps.attendanceHistory.append(
+        attendanceHistoryFixture({ recordKind: "work-schedule" }),
+      ),
+    ).rejects.toMatchObject({ code: "POSTGRESDELIVERY_INVALID_INPUT" });
+    expect(executor.calls).toHaveLength(0);
   });
 });
 
@@ -1019,6 +1307,7 @@ describe.skipIf(!hasDatabase)("M-062 PostgreSQL 16 port contracts", () => {
       await uow.query(SCOPE_SQL, [TENANT, null]);
       // Deterministic reruns: remove this fixture tenant's delivery rows children-first.
       for (const table of [
+        "leave_notifications", "attendance_history_entries", "workload_snapshots",
         "leave_movements", "leave_requests",
         "presence_events", "daily_attendance", "daily_work_time", "work_schedule_days", "work_schedules",
         "production_calendar_days",
@@ -1350,6 +1639,178 @@ describe.skipIf(!hasDatabase)("M-062 PostgreSQL 16 port contracts", () => {
       expect(await store.readAggregates(tx, "ОплатаПоRFC", { tenantId: TENANT })).toHaveLength(0);
     });
   }, 30_000);
+
+  test("migration 017 applies after 016 and re-applies as a checked no-op", async () => {
+    const applied = live?.migrationsApplied ?? [];
+    expect(applied.length).toBe(17);
+    expect(applied.indexOf("017_persistence_gaps")).toBeGreaterThan(applied.indexOf("016_search_indexes"));
+    expect(applied[applied.length - 1]).toBe("017_persistence_gaps");
+    const client = live?.client;
+    expect(client).toBeDefined();
+    if (client === undefined) {
+      return;
+    }
+    const results = await new MigrationRunner({ client, migrations: listMigrations() }).run();
+    expect(results).toHaveLength(17);
+    expect(results.every((result) => result.status === "skipped")).toBe(true);
+    expect(results.find((result) => result.id === "017_persistence_gaps")?.status).toBe("skipped");
+  }, 60_000);
+
+  test("workload snapshots round-trip exactly, upsert idempotently and reject stale versions", async () => {
+    await foundation.withTransaction(async (uow) => {
+      const repos = repositories(uow);
+      const snapshot = workloadSnapshotFixture();
+      await repos.gaps.workloadSnapshots.upsert(snapshot);
+      expect(
+        await repos.gaps.workloadSnapshots.find(
+          TENANT,
+          EMPLOYEE,
+          snapshot.periodStart,
+          snapshot.periodEnd,
+        ),
+      ).toEqual(snapshot);
+
+      // Replay of the same version and payload is an idempotent no-op.
+      await repos.gaps.workloadSnapshots.upsert(snapshot);
+
+      const updated: WorkloadSnapshot = {
+        ...snapshot,
+        workload: "9.00000",
+        weightedUnits: 30n,
+        plannedMinutes: 600n,
+        taskCount: 2,
+        calculatedAt: "2026-01-16T09:00:00.000Z" as WorkloadSnapshot["calculatedAt"],
+        version: 2n,
+      };
+      await repos.gaps.workloadSnapshots.upsert(updated);
+      expect(
+        await repos.gaps.workloadSnapshots.find(
+          TENANT,
+          EMPLOYEE,
+          snapshot.periodStart,
+          snapshot.periodEnd,
+        ),
+      ).toEqual(updated);
+
+      // The committed row is version 2, so version 1 is stale.
+      await expect(repos.gaps.workloadSnapshots.upsert(snapshot)).rejects.toMatchObject({
+        code: "POSTGRESDELIVERY_VERSION_CONFLICT",
+      });
+      expect(await repos.gaps.workloadSnapshots.listByEmployee(TENANT, EMPLOYEE)).toEqual([updated]);
+
+      const raw = await uow.query<{ fact_minutes: unknown; closed_task_count: unknown; workload: string }>(
+        "SELECT fact_minutes, closed_task_count, workload FROM workload_snapshots WHERE tenant_id = $1",
+        [TENANT],
+      );
+      expect(raw.rows).toHaveLength(1);
+      expect(raw.rows[0]?.fact_minutes).toBeNull();
+      expect(raw.rows[0]?.workload).toBe("9.00000");
+      expect(Number(raw.rows[0]?.closed_task_count)).toBe(2);
+    });
+  }, 30_000);
+
+  test("attendance history round-trips, replays idempotently and stays append-only", async () => {
+    await foundation.withTransaction(async (uow) => {
+      const repos = repositories(uow);
+      const created = attendanceHistoryFixture();
+      await repos.gaps.attendanceHistory.append(created);
+      await repos.gaps.attendanceHistory.append(
+        attendanceHistoryFixture({
+          id: "b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b003",
+          recordKind: "work-schedule",
+          recordId: SCHEDULE_RECORD_ID,
+          after: attendanceScheduleSnapshot(),
+        }),
+      );
+      const updated = attendanceHistoryFixture({
+        id: "b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b002",
+        sequence: 2,
+        operation: "update",
+        version: 2n,
+        before: created.after,
+        after: attendanceDailySnapshot(),
+      });
+      await repos.gaps.attendanceHistory.append(updated);
+      await repos.gaps.attendanceHistory.append(updated);
+
+      const entries = await repos.gaps.attendanceHistory.listByRecord(
+        TENANT,
+        "daily-attendance",
+        ATTENDANCE_RECORD_ID,
+      );
+      expect(entries.map((entry) => entry.sequence)).toEqual([1, 2]);
+      expect(entries[0]).toEqual(created);
+      expect(entries[1]).toEqual(updated);
+      expect(
+        await repos.gaps.attendanceHistory.listByRecord(TENANT, "work-schedule", SCHEDULE_RECORD_ID),
+      ).toHaveLength(1);
+
+      // An occupied sequence with different content is rejected; existing rows are never rewritten.
+      await expect(
+        repos.gaps.attendanceHistory.append(
+          attendanceHistoryFixture({ sequence: 2, operation: "soft-delete", version: 3n }),
+        ),
+      ).rejects.toMatchObject({ code: "POSTGRESDELIVERY_POLICY_VIOLATION" });
+      expect(
+        await repos.gaps.attendanceHistory.listByRecord(TENANT, "daily-attendance", ATTENDANCE_RECORD_ID),
+      ).toHaveLength(2);
+
+      const raw = await uow.query<{ record_kind: string; business_date: string | null }>(
+        "SELECT record_kind, business_date::text AS business_date FROM attendance_history_entries WHERE tenant_id = $1 ORDER BY record_kind ASC, sequence ASC",
+        [TENANT],
+      );
+      expect(raw.rows).toHaveLength(3);
+      const daily = raw.rows.filter((row) => row.record_kind === "daily-attendance");
+      expect(daily.map((row) => row.business_date)).toEqual([TODAY, TODAY]);
+      const schedule = raw.rows.filter((row) => row.record_kind === "work-schedule");
+      expect(schedule[0]?.business_date).toBeNull();
+    });
+  }, 30_000);
+
+  test("leave notifications round-trip, dedupe by natural key and keep dispatch metadata pending", async () => {
+    await foundation.withTransaction(async (uow) => {
+      const repos = repositories(uow);
+      const request = leaveRequestFixture({
+        id: "40404040-4040-4040-8040-404040404041",
+        sourceKey: "leave-key-gaps",
+        sourceNumber: "LEAVE-GAP-1",
+      });
+      await repos.leave.requests.insert(request);
+      const notification = leaveNotificationFixture({
+        requestId: request.id,
+        requestNumber: "LEAVE-GAP-1",
+      });
+      await repos.gaps.leaveNotifications.insert(notification);
+      // A replay must not create a second row for the same dedupe key.
+      await repos.gaps.leaveNotifications.insert(notification);
+
+      expect(
+        await repos.gaps.leaveNotifications.findByDedupeKey(TENANT, notification.dedupeKey),
+      ).toEqual(notification);
+      expect(await repos.gaps.leaveNotifications.listByTenant(TENANT)).toEqual([notification]);
+
+      const raw = await uow.query<{
+        channel: unknown;
+        state: string;
+        scheduled_at: unknown;
+        sent_at: unknown;
+        error_code: unknown;
+        version: unknown;
+        request_number: string | null;
+      }>(
+        "SELECT channel, state, scheduled_at, sent_at, error_code, version, request_number FROM leave_notifications WHERE tenant_id = $1",
+        [TENANT],
+      );
+      expect(raw.rows).toHaveLength(1);
+      expect(raw.rows[0]?.channel).toBeNull();
+      expect(raw.rows[0]?.state).toBe("pending");
+      expect(raw.rows[0]?.sent_at).toBeNull();
+      expect(raw.rows[0]?.error_code).toBeNull();
+      expect(Number(raw.rows[0]?.version)).toBe(1);
+      expect(raw.rows[0]?.request_number).toBe("LEAVE-GAP-1");
+      expect(new Date(String(raw.rows[0]?.scheduled_at)).toISOString()).toBe(NOW);
+    });
+  }, 30_000);
 });
 
 // ---------------------------------------------------------------------------
@@ -1642,6 +2103,149 @@ function leaveHistoryFixture(overrides: Partial<LeaveHistoryEntry> = {}): LeaveH
     before: null,
     after: leaveRequestFixture(),
     ...overrides,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// M-075 persistence-gap fixtures
+// ---------------------------------------------------------------------------
+
+const ATTENDANCE_RECORD_ID = "c0c0c0c0-c0c0-4c0c-8c0c-c0c0c0c0c001";
+const SCHEDULE_RECORD_ID = "c0c0c0c0-c0c0-4c0c-8c0c-c0c0c0c0c002";
+
+function workloadSnapshotFixture(overrides: Partial<WorkloadSnapshot> = {}): WorkloadSnapshot {
+  return {
+    id: "b0b0b0b0-b0b0-4b0b-8b0b-b0b0b0b0b001",
+    tenantId: TENANT,
+    employeeId: EMPLOYEE,
+    periodStart: "2026-01-01T00:00:00.000Z" as WorkloadSnapshot["periodStart"],
+    periodEnd: "2026-01-31T23:59:59.000Z" as WorkloadSnapshot["periodEnd"],
+    workload: "12.34567",
+    weightedUnits: 60n,
+    plannedMinutes: 12345n,
+    taskCount: 3,
+    calculatedAt: NOW as WorkloadSnapshot["calculatedAt"],
+    version: 1n,
+    ...overrides,
+  };
+}
+
+function workloadSnapshotRow(record: WorkloadSnapshot): PgRow {
+  return {
+    id: record.id,
+    tenant_id: record.tenantId,
+    version: record.version,
+    created_at: record.calculatedAt,
+    updated_at: record.calculatedAt,
+    employee_id: record.employeeId,
+    period_start: record.periodStart,
+    period_end: record.periodEnd,
+    workload: record.workload,
+    weighted_units: record.weightedUnits,
+    planned_minutes: record.plannedMinutes,
+    fact_minutes: null,
+    closed_task_count: record.taskCount,
+    calculated_at: record.calculatedAt,
+  };
+}
+
+function attendanceDailySnapshot(workDate: string = TODAY): AttendanceHistorySnapshot {
+  return {
+    kind: "daily-attendance",
+    content: {
+      employeeId: EMPLOYEE,
+      workDate,
+      events: [],
+      recorderId: "recorder-1",
+      sourceKey: "attendance-key-1",
+    },
+  };
+}
+
+function attendanceScheduleSnapshot(): AttendanceHistorySnapshot {
+  return {
+    kind: "work-schedule",
+    content: {
+      employeeId: EMPLOYEE,
+      periodMonth: "2026-01",
+      sourceNumber: null,
+      days: [],
+      sourceKey: "schedule-key-1",
+    },
+  };
+}
+
+function attendanceHistoryFixture(overrides: Partial<AttendanceHistoryEntry> = {}): AttendanceHistoryEntry {
+  return {
+    id: "b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b001",
+    tenantId: TENANT,
+    recordKind: "daily-attendance",
+    recordId: ATTENDANCE_RECORD_ID,
+    sequence: 1,
+    operation: "create",
+    actorId: ACTOR,
+    occurredAt: NOW as AttendanceHistoryEntry["occurredAt"],
+    version: 1n,
+    before: null,
+    after: attendanceDailySnapshot(),
+    ...overrides,
+  };
+}
+
+function attendanceHistoryRow(entry: AttendanceHistoryEntry): PgRow {
+  return {
+    id: entry.id,
+    tenant_id: entry.tenantId,
+    version: entry.version,
+    record_kind: entry.recordKind,
+    record_id: entry.recordId,
+    sequence: entry.sequence,
+    operation: entry.operation,
+    payload: JSON.stringify({ recordKind: entry.recordKind, before: entry.before, after: entry.after }),
+    recorder_id: entry.actorId,
+    occurred_at: entry.occurredAt,
+  };
+}
+
+function leaveNotificationFixture(overrides: Partial<LeaveNotification> = {}): LeaveNotification {
+  return {
+    id: "b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b001",
+    tenantId: TENANT,
+    requestId: "40404040-4040-4040-8040-404040404041",
+    requestNumber: null,
+    employeeId: EMPLOYEE,
+    kind: "leave-approved",
+    recipients: [{ kind: "employee", ref: EMPLOYEE }],
+    startDate: TODAY,
+    endDate: "2026-01-17",
+    dedupeKey: "leave:approved:40404040-4040-4040-8040-404040404041",
+    occurredAt: NOW as LeaveNotification["occurredAt"],
+    createdAt: NOW as LeaveNotification["createdAt"],
+    ...overrides,
+  };
+}
+
+function leaveNotificationRow(record: LeaveNotification): PgRow {
+  return {
+    id: record.id,
+    tenant_id: record.tenantId,
+    version: 1n,
+    created_at: record.createdAt,
+    updated_at: record.createdAt,
+    request_id: record.requestId,
+    request_number: record.requestNumber,
+    employee_id: record.employeeId,
+    kind: record.kind,
+    channel: null,
+    state: "pending",
+    recipients: JSON.stringify(record.recipients),
+    start_date: record.startDate,
+    end_date: record.endDate,
+    dedupe_key: record.dedupeKey,
+    scheduled_at: record.occurredAt,
+    sent_at: null,
+    error_code: null,
+    occurred_at: record.occurredAt,
   };
 }
 

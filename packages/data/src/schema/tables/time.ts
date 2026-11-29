@@ -1,5 +1,6 @@
 // START_MODULE_CONTRACT (PURPOSE, SCOPE, DEPENDS, LINKS)
-// PURPOSE: Define work entries, daily reports, schedules, daily attendance, presence events and the production calendar.
+// PURPOSE: Define work entries, daily reports, schedules, daily attendance, presence events, the production calendar,
+//          workload snapshots and the append-only attendance history register.
 // SCOPE: Time and attendance tables only; durations are whole minutes and business days are date-only.
 // DEPENDS: conventions.ts, clients, workforce, delivery.
 // LINKS: docs/modules/M-026.xml, M-027.xml
@@ -9,10 +10,12 @@ import { index, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-c
 import {
   baseColumns,
   booleanColumn,
+  countColumn,
   dateColumn,
   enumCheck,
   instantColumn,
   integerColumn,
+  jsonColumn,
   minutesColumn,
   provenanceColumns,
   softDeleteColumns,
@@ -252,3 +255,92 @@ export const productionCalendarDays = pgTable(
   ],
 );
 
+/**
+ * M-026 workload snapshots are a separate projection from raw work entries (parity rule 4).
+ * The exact 5-decimal workload keeps its canonical decimal text so no scale is lost; the weighted
+ * units and minute totals stay exact bigints. `fact_minutes` is reserved for the fact projection and
+ * stays null until a domain port supplies it.
+ */
+export const workloadSnapshots = pgTable(
+  "workload_snapshots",
+  {
+    ...baseColumns(),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    periodStart: instantColumn("period_start").notNull(),
+    periodEnd: instantColumn("period_end").notNull(),
+    workload: text("workload").notNull(),
+    weightedUnits: countColumn("weighted_units").notNull(),
+    plannedMinutes: minutesColumn("planned_minutes").notNull(),
+    factMinutes: minutesColumn("fact_minutes"),
+    closedTaskCount: countColumn("closed_task_count").notNull(),
+    calculatedAt: instantColumn("calculated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("ux_workload_snapshots_natural_key").on(
+      table.tenantId,
+      table.employeeId,
+      table.periodStart,
+      table.periodEnd,
+    ),
+    index("ix_workload_snapshots_employee_period").on(
+      table.tenantId,
+      table.employeeId,
+      table.periodStart,
+    ),
+  ],
+);
+
+/** Record kinds of the M-027 attendance history register; mirrors the domain union. */
+export const ATTENDANCE_HISTORY_RECORD_KINDS = Object.freeze([
+  "work-schedule",
+  "daily-work-time",
+  "daily-attendance",
+] as const);
+
+/** Write operations recorded by the M-027 attendance history register; mirrors the domain union. */
+export const ATTENDANCE_HISTORY_OPERATIONS = Object.freeze([
+  "create",
+  "update",
+  "soft-delete",
+  "upsert",
+] as const);
+
+/**
+ * Append-only attendance/schedule history. `record_id` is polymorphic across work_schedules,
+ * daily_work_time and daily_attendance, so it is indexed but not a foreign key; `business_date`
+ * stays null for a month-long work-schedule snapshot and carries the business day otherwise.
+ */
+export const attendanceHistoryEntries = pgTable(
+  "attendance_history_entries",
+  {
+    ...baseColumns(),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    recordKind: text("record_kind").notNull(),
+    recordId: uuid("record_id").notNull(),
+    businessDate: dateColumn("business_date"),
+    sequence: countColumn("sequence").notNull(),
+    operation: text("operation").notNull(),
+    payload: jsonColumn("payload").notNull(),
+    recorderId: uuid("recorder_id").notNull(),
+    occurredAt: instantColumn("occurred_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("ux_attendance_history_entries_sequence").on(
+      table.tenantId,
+      table.recordKind,
+      table.recordId,
+      table.sequence,
+    ),
+    index("ix_attendance_history_entries_employee_date").on(
+      table.tenantId,
+      table.employeeId,
+      table.businessDate,
+    ),
+    enumCheck("attendance_history_entries", table.recordKind, ATTENDANCE_HISTORY_RECORD_KINDS),
+    enumCheck("attendance_history_entries", table.operation, ATTENDANCE_HISTORY_OPERATIONS),
+  ],
+);

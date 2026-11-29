@@ -39,6 +39,7 @@ let cleanup: typeof import("@testing-library/react").cleanup;
 let screen: typeof import("@testing-library/react").screen;
 let within: typeof import("@testing-library/react").within;
 let waitFor: typeof import("@testing-library/react").waitFor;
+let fireEvent: typeof import("@testing-library/react").fireEvent;
 let userEvent: typeof import("@testing-library/user-event").default;
 
 const originalGlobalDescriptors = new Map<string, PropertyDescriptor | undefined>();
@@ -85,6 +86,7 @@ async function setupDom(): Promise<void> {
   screen = testingLibrary.screen;
   within = testingLibrary.within;
   waitFor = testingLibrary.waitFor;
+  fireEvent = testingLibrary.fireEvent;
   userEvent = (await import("@testing-library/user-event")).default;
 }
 
@@ -285,36 +287,24 @@ function makeInspection(runs: readonly AdminJobRunView[]): AdminJobInspectionVie
 
 const AUDIT_JOB: AdminAuditEntry = {
   id: "audit-1",
-  at: "2026-11-28T09:30:00.000Z",
+  occurredAt: "2026-11-28T09:30:00.000Z",
   action: "job-rerun",
   outcome: "success",
   actorId: "admin-1",
-  actorKind: "internal",
-  tenantId: "tenant-1",
-  correlationId: "corr-audit-1",
-  reason: "manual-rerun",
   targetKind: "job",
   targetId: "job-reminders",
-  before: { passwordHash: "hash-secret-value", token: "token-secret-value" },
-  after: { login: "a.ivanov", password: "password-secret-value" },
-  errorCode: null,
+  reasonPresent: true,
 };
 
 const AUDIT_USER: AdminAuditEntry = {
   id: "audit-2",
-  at: "2026-11-28T09:40:00.000Z",
+  occurredAt: "2026-11-28T09:40:00.000Z",
   action: "user-updated",
   outcome: "failure",
   actorId: "admin-2",
-  actorKind: "internal",
-  tenantId: "tenant-1",
-  correlationId: "corr-audit-2",
-  reason: "role-review",
   targetKind: "user",
   targetId: "user-1",
-  before: { login: "a.ivanov" },
-  after: null,
-  errorCode: "ADMINOPERATIONS_POLICY_VIOLATION",
+  reasonPresent: false,
 };
 
 // ---------------------------------------------------------------------------
@@ -456,13 +446,32 @@ function makeApi(options: HarnessOptions = {}): ApiHarness {
     listAudit: async (filter: AdminAuditFilter = {}) => {
       calls.listAudit.push(filter);
       failIf("listAudit");
-      let result = [...state.audit];
-      if (filter.action !== undefined) result = result.filter((entry) => entry.action === filter.action);
-      if (filter.outcome !== undefined) result = result.filter((entry) => entry.outcome === filter.outcome);
+      let matched = [...state.audit];
+      if (filter.action !== undefined) matched = matched.filter((entry) => entry.action === filter.action);
+      if (filter.outcome !== undefined) matched = matched.filter((entry) => entry.outcome === filter.outcome);
       if (filter.targetKind !== undefined) {
-        result = result.filter((entry) => entry.targetKind === filter.targetKind);
+        matched = matched.filter((entry) => entry.targetKind === filter.targetKind);
       }
-      return filter.limit === undefined ? result : result.slice(0, filter.limit);
+      if (filter.targetId !== undefined) {
+        matched = matched.filter((entry) => entry.targetId === filter.targetId);
+      }
+      if (filter.actorId !== undefined) {
+        matched = matched.filter((entry) => entry.actorId === filter.actorId);
+      }
+      if (filter.from !== undefined) {
+        matched = matched.filter((entry) => entry.occurredAt.slice(0, 10) >= filter.from!);
+      }
+      if (filter.to !== undefined) {
+        matched = matched.filter((entry) => entry.occurredAt.slice(0, 10) <= filter.to!);
+      }
+      const limit = filter.limit ?? 25;
+      const offset = filter.offset ?? 0;
+      return {
+        rows: matched.slice(offset, offset + limit),
+        total: matched.length,
+        limit,
+        offset,
+      };
     },
   };
 
@@ -734,46 +743,108 @@ describe("AdminWorkspace jobs", () => {
 // ---------------------------------------------------------------------------
 
 describe("AdminWorkspace audit", () => {
-  test("lists audit entries, applies filters and withholds before/after payloads", async () => {
-    const harness = makeApi();
+  test("renders server rows, applies every filter and never exposes withheld payload fields", async () => {
+    // Defence in depth: even if a transport leaked legacy M-054 snapshot/reason fields, the panel only renders
+    // the typed payload-free columns and the server-side projection is asserted by the M-072 API tests.
+    const unsafe = {
+      ...AUDIT_JOB,
+      before: { passwordHash: "hash-secret-value", token: "token-secret-value" },
+      after: { login: "a.ivanov", password: "password-secret-value" },
+      reason: "role-review-secret-text",
+    } as unknown as AdminAuditEntry;
+    const harness = makeApi({ audit: [unsafe, AUDIT_USER] });
     const user = userEvent.setup();
     renderAdmin(ADMIN, harness, { initialTab: "audit" });
     await waitFor(() => expect(screen.getByRole("table", { name: "Журнал аудита" })).toBeTruthy());
-    expect(harness.calls.listAudit[0]).toEqual({});
+    expect(harness.calls.listAudit[0]).toEqual({ limit: 25, offset: 0 });
 
     const auditTable = screen.getByRole("table", { name: "Журнал аудита" });
     expect(within(auditTable).getByText("Задание перезапущено")).toBeTruthy();
+    expect(within(auditTable).getByText("указана")).toBeTruthy();
+    expect(within(auditTable).getByText("скрыта")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Открыть детали записи audit-1" }));
     await screen.findByRole("heading", { name: "Детали записи аудита" });
-    expect(screen.getByText("Скрыт: значения до и после не отображаются.")).toBeTruthy();
+    expect(
+      screen.getByText("Сервер не передаёт значения до и после: журнал не содержит полезной нагрузки."),
+    ).toBeTruthy();
 
     const text = dom.window.document.body.textContent ?? "";
     expect(text).not.toContain("hash-secret-value");
     expect(text).not.toContain("token-secret-value");
     expect(text).not.toContain("password-secret-value");
     expect(text).not.toContain("passwordHash");
+    expect(text).not.toContain("role-review-secret-text");
 
     await user.selectOptions(screen.getByLabelText("Действие"), "user-updated");
     await waitFor(() =>
-      expect(harness.calls.listAudit.at(-1)).toEqual({ action: "user-updated" }),
+      expect(harness.calls.listAudit.at(-1)).toEqual({
+        action: "user-updated",
+        limit: 25,
+        offset: 0,
+      }),
     );
     await waitFor(() =>
       expect(within(screen.getByRole("table", { name: "Журнал аудита" })).queryByText("Задание перезапущено")).toBeNull(),
     );
     expect(within(screen.getByRole("table", { name: "Журнал аудита" })).getByText("Пользователь изменён")).toBeTruthy();
+
+    await user.selectOptions(screen.getByLabelText("Результат"), "failure");
+    await user.selectOptions(screen.getByLabelText("Тип объекта"), "user");
+    fireEvent.change(screen.getByLabelText("Идентификатор объекта"), { target: { value: "user-1" } });
+    fireEvent.change(screen.getByLabelText("Инициатор (ID)"), { target: { value: "admin-2" } });
+    fireEvent.change(screen.getByLabelText("С даты"), { target: { value: "2026-11-01" } });
+    fireEvent.change(screen.getByLabelText("По дату"), { target: { value: "2026-11-30" } });
+    await waitFor(() =>
+      expect(harness.calls.listAudit.at(-1)).toEqual({
+        action: "user-updated",
+        outcome: "failure",
+        targetKind: "user",
+        targetId: "user-1",
+        actorId: "admin-2",
+        from: "2026-11-01",
+        to: "2026-11-30",
+        limit: 25,
+        offset: 0,
+      }),
+    );
   });
 
-  test("shows empty and error states for the audit trail", async () => {
+  test("paginates deterministically over the server page", async () => {
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      ...AUDIT_JOB,
+      id: `audit-${String(index)}`,
+      occurredAt: `2026-11-${String(28 - (index % 20)).padStart(2, "0")}T09:30:00.000Z`,
+    }));
+    const harness = makeApi({ audit: many });
+    const user = userEvent.setup();
+    renderAdmin(ADMIN, harness, { initialTab: "audit" });
+    await waitFor(() => expect(screen.getByText("Записей: 30")).toBeTruthy());
+    expect(screen.getByText("Показаны 1–25 из 30")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Дальше" }));
+    await waitFor(() =>
+      expect(harness.calls.listAudit.at(-1)).toEqual({ limit: 25, offset: 25 }),
+    );
+    expect(screen.getByText("Показаны 26–30 из 30")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Назад" }));
+    await waitFor(() =>
+      expect(harness.calls.listAudit.at(-1)).toEqual({ limit: 25, offset: 0 }),
+    );
+  });
+
+  test("shows the empty state and a typed refusal for a non-administrator response", async () => {
     const empty = makeApi({ audit: [] });
     const first = renderAdmin(ADMIN, empty, { initialTab: "audit" });
     await waitFor(() => expect(screen.getByText(/Записи аудита не найдены/u)).toBeTruthy());
     first.unmount();
 
     const failing = makeApi({
-      fail: { listAudit: new AdminApiError("ADMINWORKSPACE_AUDIT_UNAVAILABLE", "offline") },
+      fail: { listAudit: new AdminApiError("ADMINWORKSPACE_POLICY_VIOLATION", "denied") },
     });
     renderAdmin(ADMIN, failing, { initialTab: "audit" });
-    await waitFor(() => expect(screen.getByText("ADMINWORKSPACE_AUDIT_UNAVAILABLE")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("ADMINWORKSPACE_POLICY_VIOLATION")).toBeTruthy());
+    expect(screen.queryByText(/Записи аудита не найдены/u)).toBeNull();
   });
 });
 

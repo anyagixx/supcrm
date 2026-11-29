@@ -52,4 +52,10 @@
   <M-069 NAME="ServiceDeskWorkspace" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-008,M-024,M-022,M-065" PATH="apps/web/src/features/support-desk/index.tsx" VERIFICATION_REF="V-M-069" />
   <M-070 NAME="FinanceWorkspace" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-008,M-032,M-033,M-053,M-065" PATH="apps/web/src/features/finance/index.tsx" VERIFICATION_REF="V-M-070" />
   <M-071 NAME="AdminWorkspace" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-008,M-054,M-055,M-065" PATH="apps/web/src/features/admin/index.tsx" VERIFICATION_REF="V-M-071" />
+  <M-072 NAME="AdminAuditRead" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-003,M-054,M-060,M-063,M-065,M-071" PATH="apps/api/src/domain-http/routes/admin.ts" VERIFICATION_REF="V-M-072" />
+  <M-073 NAME="FinanceReconciliation" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-030,M-033,M-065,M-070" PATH="apps/api/src/domain-http/routes/insights.ts" VERIFICATION_REF="V-M-073" />
+  <M-074 NAME="DirectoryNamesProjection" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-010,M-011,M-020,M-065,M-070" PATH="apps/api/src/domain-http/dto.ts" VERIFICATION_REF="V-M-074" />
+  <M-075 NAME="PersistenceGaps" TYPE="DATA_LAYER" STATUS="done" DEPENDS="M-026,M-027,M-028,M-060,M-062,M-063" VERIFICATION_REF="V-M-075" />
+  <M-076 NAME="ReportCoverage" TYPE="CORE_LOGIC" STATUS="done" DEPENDS="M-030,M-031,M-032,M-033,M-053" VERIFICATION_REF="V-M-076" />
+  <M-077 NAME="BillingWiring" TYPE="INTEGRATION" STATUS="done" DEPENDS="M-013,M-030,M-031,M-061,M-062,M-063,M-067" PATH="apps/api/src/stand/composition.ts" VERIFICATION_REF="V-M-077" />
 </GraphIndex>

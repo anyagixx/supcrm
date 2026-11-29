@@ -50,6 +50,19 @@ function sqlOf(migration: { readonly sql: string | readonly string[] }): string 
   return typeof migration.sql === "string" ? migration.sql : migration.sql.join("\n");
 }
 
+/** Migrations that create tables/indexes: every table group, including the late additive 017 group. */
+function tableMigrationSql(migrations: readonly { readonly id: string; readonly sql: string | readonly string[] }[]): string {
+  return migrations
+    .filter(
+      (migration) =>
+        migration.id !== "014_seed_reference_data" &&
+        migration.id !== "015_row_level_security" &&
+        migration.id !== "016_search_indexes",
+    )
+    .map((migration) => sqlOf(migration))
+    .join("\n");
+}
+
 function captureLogger(): { messages: string[]; logger: { info: (message: string) => void } } {
   const messages: string[] = [];
   return { messages, logger: { info: (message: string) => messages.push(message) } };
@@ -150,6 +163,9 @@ describe("DatabaseSchema registry", () => {
       "production_calendar_days",
       "leave_requests",
       "leave_movements",
+      "workload_snapshots",
+      "attendance_history_entries",
+      "leave_notifications",
       // finance
       "timesheets",
       "timesheet_lines",
@@ -168,8 +184,8 @@ describe("DatabaseSchema registry", () => {
     ].sort();
 
     expect(tableNames(registry)).toEqual(expected);
-    expect(registry.tableList.length).toBe(93);
-    expect(new Set(tableNames(registry)).size).toBe(93);
+    expect(registry.tableList.length).toBe(96);
+    expect(new Set(tableNames(registry)).size).toBe(96);
   });
 
   it("groups typed tables by bounded context", () => {
@@ -211,14 +227,25 @@ describe("DatabaseSchema registry", () => {
     const projects = resolveTableMetadata("projects");
     expect("softDelete" in projects ? projects.softDelete : false).toBe(true);
     expect("foundationManaged" in projects ? projects.foundationManaged : true).toBe(false);
-    expect(evaluateMetadataLength()).toBe(93);
+    expect(evaluateMetadataLength()).toBe(96);
+  });
+
+  it("counts the registered foreign keys and indexes", () => {
+    const metadata = listTableMetadata();
+    expect(metadata.reduce((total, table) => total + table.foreignKeys.length, 0)).toBe(153);
+    expect(metadata.reduce((total, table) => total + table.indexes.length, 0)).toBe(197);
+    const gapTables = new Set(["workload_snapshots", "attendance_history_entries", "leave_notifications"]);
+    const gap = metadata.filter((table) => gapTables.has(table.name));
+    expect(gap.reduce((total, table) => total + table.foreignKeys.length, 0)).toBe(4);
+    // Declared indexes; the DDL planner adds the four FK-lookup indexes on top (11 statements for 017).
+    expect(gap.reduce((total, table) => total + table.indexes.length, 0)).toBe(7);
   });
 
   it("validates the canonical registry without violations", () => {
     const report = validateSchemaAgainstFoundation();
     expect(report.violations).toEqual([]);
-    expect(report.tableCount).toBe(93);
-    expect(report.migrationCount).toBe(16);
+    expect(report.tableCount).toBe(96);
+    expect(report.migrationCount).toBe(17);
   });
 });
 
@@ -278,7 +305,7 @@ describe("DatabaseSchema migration plan", () => {
   const migrations = listMigrations();
 
   it("is prefix ordered, unique and immutable", () => {
-    expect(migrations.length).toBe(16);
+    expect(migrations.length).toBe(17);
     const ids = migrations.map((migration) => migration.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect([...ids].sort()).toEqual(ids);
@@ -307,8 +334,8 @@ describe("DatabaseSchema migration plan", () => {
     const created = [...sql.matchAll(/CREATE TABLE IF NOT EXISTS (?:public\.)?"?([a-z_]+)"?/g)].map(
       (match) => match[1],
     );
-    expect(new Set(created).size).toBe(93);
-    expect(created.length).toBe(93);
+    expect(new Set(created).size).toBe(96);
+    expect(created.length).toBe(96);
     for (const statement of sql.split("\n")) {
       if (statement.startsWith("CREATE INDEX") || statement.startsWith("CREATE UNIQUE INDEX")) {
         expect(statement).toContain("IF NOT EXISTS");
@@ -331,7 +358,7 @@ describe("DatabaseSchema migration plan", () => {
   });
 
   it("indexes every foreign-key lookup column", () => {
-    const ddl = migrations.slice(0, 13).map(sqlOf).join("\n");
+    const ddl = tableMigrationSql(migrations);
     for (const table of listTableMetadata()) {
       const indexes = [
         ...ddl.matchAll(new RegExp(`ON public\\."${table.name}" \\(([^)]*)\\)`, "g")),
@@ -348,9 +375,9 @@ describe("DatabaseSchema migration plan", () => {
 
   it("documents the pg_trgm/FTS extension requirement", () => {
     expect(SCHEMA_EXTENSION_REQUIREMENTS.map((entry) => entry.extension)).toEqual(["pg_trgm"]);
-    const lastMigration = migrations[migrations.length - 1];
-    expect(lastMigration).toBeDefined();
-    const sql = lastMigration === undefined ? "" : sqlOf(lastMigration);
+    const search = migrations.find((migration) => migration.id === "016_search_indexes");
+    expect(search).toBeDefined();
+    const sql = search === undefined ? "" : sqlOf(search);
     expect(sql).toContain("to_tsvector('simple'");
     expect(sql).toContain("gin_trgm_ops");
   });
@@ -377,6 +404,102 @@ describe("DatabaseSchema migration plan", () => {
     expect(clientScoped).toContain("counterparties");
     expect(clientScoped).toContain("search_documents");
     expect(sql).toContain(`"tenant_id" = '00000000-0000-0000-0000-000000000000'::uuid`);
+  });
+
+  it("applies migration 017 additively after 016 for the M-075 persistence gaps", () => {
+    const ids = migrations.map((migration) => migration.id);
+    expect(ids[ids.length - 1]).toBe("017_persistence_gaps");
+    expect(ids[ids.length - 2]).toBe("016_search_indexes");
+    const frozen = migrations.slice(0, 16).map(sqlOf).join("\n");
+    const gap = migrations[16];
+    expect(gap).toBeDefined();
+    const gapSql = gap === undefined ? "" : sqlOf(gap);
+    for (const table of [
+      "workload_snapshots",
+      "attendance_history_entries",
+      "leave_notifications",
+    ]) {
+      // Forward-only: the frozen 001-016 prefix never mentions the new tables.
+      expect(frozen).not.toContain(`public."${table}"`);
+      expect(gapSql).toContain(`CREATE TABLE IF NOT EXISTS public."${table}"`);
+    }
+    // 017 is additive only: no DROP, no extension work and no alteration of an existing table definition.
+    expect(gapSql).not.toContain("DROP TABLE");
+    expect(gapSql).not.toMatch(/ALTER TABLE[^;]*DROP COLUMN/);
+  });
+
+  it("binds the M-075 natural keys with unique indexes", () => {
+    const gap = migrations.find((migration) => migration.id === "017_persistence_gaps");
+    const sql = gap === undefined ? "" : sqlOf(gap);
+    expect(sql).toContain(
+      'CREATE UNIQUE INDEX IF NOT EXISTS "ux_workload_snapshots_natural_key" ON public."workload_snapshots" ("tenant_id", "employee_id", "period_start", "period_end")',
+    );
+    expect(sql).toContain(
+      'CREATE UNIQUE INDEX IF NOT EXISTS "ux_attendance_history_entries_sequence" ON public."attendance_history_entries" ("tenant_id", "record_kind", "record_id", "sequence")',
+    );
+    expect(sql).toContain(
+      'CREATE UNIQUE INDEX IF NOT EXISTS "ux_leave_notifications_dedupe_key" ON public."leave_notifications" ("tenant_id", "dedupe_key")',
+    );
+  });
+
+  it("enables forced tenant row-level security on the M-075 tables in migration 017", () => {
+    const gap = migrations.find((migration) => migration.id === "017_persistence_gaps");
+    const sql = gap === undefined ? "" : sqlOf(gap);
+    const enabled = [...sql.matchAll(/ALTER TABLE public\."([a-z_]+)" ENABLE ROW LEVEL SECURITY/g)].map(
+      (match) => match[1],
+    );
+    expect(enabled).toEqual([
+      "workload_snapshots",
+      "attendance_history_entries",
+      "leave_notifications",
+    ]);
+    for (const name of enabled) {
+      expect(sql).toContain(`ALTER TABLE public."${name}" FORCE ROW LEVEL SECURITY`);
+      expect(sql).toContain(`CREATE POLICY "${RLS_POLICY_MODEL.tenantPolicy}" ON public."${name}"`);
+      expect(sql).toContain(`current_setting('${RLS_POLICY_MODEL.tenantSetting}', true)::uuid`);
+    }
+    // Leave and attendance data is employee-scoped, so these tables never receive the client policy.
+    expect(sql).not.toContain(`CREATE POLICY "${RLS_POLICY_MODEL.clientPolicy}"`);
+  });
+
+  it("keeps the M-075 columns exact, versioned and tenant-scoped", () => {
+    const gapTables = new Set([
+      "workload_snapshots",
+      "attendance_history_entries",
+      "leave_notifications",
+    ]);
+    const tables = listTableMetadata().filter((table) => gapTables.has(table.name));
+    expect(tables.map((table) => table.name)).toEqual([
+      "workload_snapshots",
+      "attendance_history_entries",
+      "leave_notifications",
+    ]);
+    for (const table of tables) {
+      const columns = new Map(table.columns.map((column) => [column.name, column]));
+      expect(columns.get("tenant_id")?.sqlType).toBe("uuid");
+      expect(columns.get("tenant_id")?.nullable).toBe(false);
+      expect(columns.get("version")?.sqlType).toBe("bigint");
+      expect(columns.get("id")?.primaryKey).toBe(true);
+      expect(columns.get("created_at")?.sqlType).toBe("timestamptz");
+      expect(columns.get("updated_at")?.sqlType).toBe("timestamptz");
+      expect(table.foreignKeys.length).toBeGreaterThan(0);
+      expect(table.clientScoped).toBe(false);
+    }
+    const planned = resolveTableMetadata("workload_snapshots", "planned_minutes");
+    expect("sqlType" in planned ? planned.sqlType : "").toBe("bigint");
+    expect("minutes" in planned ? planned.minutes : false).toBe(true);
+    expect("nullable" in planned ? planned.nullable : true).toBe(false);
+    const fact = resolveTableMetadata("workload_snapshots", "fact_minutes");
+    expect("nullable" in fact ? fact.nullable : false).toBe(true);
+    const workload = resolveTableMetadata("workload_snapshots", "workload");
+    expect("sqlType" in workload ? workload.sqlType : "").toBe("text");
+    const businessDate = resolveTableMetadata("attendance_history_entries", "business_date");
+    expect("sqlType" in businessDate ? businessDate.sqlType : "").toBe("date");
+    expect("nullable" in businessDate ? businessDate.nullable : false).toBe(true);
+    const occurredAt = resolveTableMetadata("leave_notifications", "occurred_at");
+    expect("sqlType" in occurredAt ? occurredAt.sqlType : "").toBe("timestamptz");
+    const dedupe = resolveTableMetadata("leave_notifications", "dedupe_key");
+    expect("sqlType" in dedupe ? dedupe.sqlType : "").toBe("text");
   });
 });
 
@@ -418,7 +541,7 @@ function withoutStringLiterals(sql: string): string {
 describe("DatabaseSchema identifier quoting", () => {
   const migrations = listMigrations();
   const fullSql = migrations.map(sqlOf).join("\n");
-  const schemaDdl = migrations.slice(0, 13).map(sqlOf).join("\n");
+  const schemaDdl = tableMigrationSql(migrations);
   const seedSql = sqlOf(migrations.find((migration) => migration.id === "014_seed_reference_data") ?? migrations[0]!);
   const rlsSql = sqlOf(migrations.find((migration) => migration.id === "015_row_level_security") ?? migrations[0]!);
   const searchSql = sqlOf(migrations.find((migration) => migration.id === "016_search_indexes") ?? migrations[0]!);
@@ -446,11 +569,11 @@ describe("DatabaseSchema identifier quoting", () => {
     expect(block).toContain('CONSTRAINT "timesheet_lines_group_enum_ck" CHECK ("group" IN (');
   });
 
-  it("quotes every metadata identifier across all 91 M-060-owned tables", () => {
+  it("quotes every metadata identifier across all 94 M-060-owned tables", () => {
     // database_migrations/outbox_messages are rendered by M-002 (outside M-060's write scope)
-    // and contain no keyword identifiers; the other 91 tables are generated by ddl.ts.
+    // and contain no keyword identifiers; the other 94 tables are generated by ddl.ts.
     const owned = listTableMetadata().filter((table) => !table.foundationManaged);
-    expect(owned.length).toBe(91);
+    expect(owned.length).toBe(94);
     for (const table of owned) {
       const block = createTableBlock(fullSql, table.name);
       const bodyLines = block.split("\n").slice(1);
@@ -478,7 +601,7 @@ describe("DatabaseSchema identifier quoting", () => {
     const statements = [
       ...schemaDdl.matchAll(/CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\S+) ON (\S+) \(([^)]*)\)/g),
     ];
-    expect(statements.length).toBe(337);
+    expect(statements.length).toBe(348);
     for (const statement of statements) {
       const [, name, table, columns] = statement;
       expect(name).toMatch(/^"[^"]+"$/);
@@ -550,7 +673,7 @@ describe("DatabaseSchema identifier quoting", () => {
     expect(regenerated.map((migration) => migration.id)).toEqual(migrations.map((migration) => migration.id));
     expect(regenerated.map((migration) => migration.checksum)).toEqual(migrations.map((migration) => migration.checksum));
     expect(regenerated.map(sqlOf)).toEqual(migrations.map(sqlOf));
-    expect(new Set(migrations.map((migration) => migration.checksum)).size).toBe(16);
+    expect(new Set(migrations.map((migration) => migration.checksum)).size).toBe(17);
     for (const migration of regenerated) {
       expect(migration.checksum).toBe(calculateMigrationChecksum(migration.sql));
     }

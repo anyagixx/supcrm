@@ -20,18 +20,19 @@
 // BillingSection <- BillingSection.tsx::BillingSection
 // PayrollSection <- PayrollSection.tsx::PayrollSection
 // ReportsWorkspace <- ReportsWorkspace.tsx::ReportsWorkspace [BLOCK_RUN_REPORT]
-// Transport seam <- api.ts::{FinanceApi,createFinanceApi,FinanceTransport}
+// Transport seam <- api.ts::{FinanceApi,createFinanceApi,FinanceTransport,ReconciliationView}
 // Access/periods/formatting <- model.ts::{resolveFinanceAccess,resolveFinancePeriod,formatMoney,
-//   resolveReconciliationStatus,isDeferredReportResult,formatReportCell}
+//   resolveReconciliationPanel,parseReconciliationMismatch,isDeferredReportResult,formatReportCell}
 // Visual delivery <- styles.ts::FINANCE_STYLES
 // Verification -> index.test.tsx (jsdom + @testing-library/react)
 // END_MODULE_MAP
 
 // START_CHANGE_SUMMARY
 // Added the M-070 finance workspace with an injected typed FinanceApi and TanStack Query data access.
-// Added the overview with four exact-decimal cards (billed revenue, earned revenue, cost, profit) and an
-// explicit reconciliation status derived from the M-033 margin view's status and unmatchedTaskCount flag;
-// no money is added or subtracted in the browser, so the invariant "exact decimal strings, never floats" holds.
+// Added the overview with four exact-decimal cards (billed revenue, earned revenue, cost, profit) and the
+// authoritative M-073 reconciliation panel over POST /api/v1/finance/reconcile, with explicit pending, no-data,
+// reconciled, mismatch and retryable-error states instead of a derived margin proxy; no money arithmetic runs
+// in the browser, so the invariant "exact decimal strings, never floats" holds.
 // Added the billing section: revenue by client, client credit and payment status by LUVr status, each with
 // captions, column scopes and an "Итого" footer built from pre-formatted server totals.
 // Added the payroll section gated by the M-008 shell: without payroll:read it renders a typed
@@ -42,10 +43,10 @@
 // Period presets (current/previous month and quarter) resolve to inclusive business-date ranges; changing the
 // preset changes the query keys and therefore refetches every view. Amounts use a non-breaking-space thousands
 // separator and a comma decimal separator and keep the API's scale exactly as sent.
-// Refinements under the approved parity policy: M-065 exposes no ledger reconciliation route, so the overview
-// reports the margin view's unmatched-task flag and states that M-030 reconciliation is not exposed; payroll
-// detail is the M-033 cost view grouped by period/employee (identifiers only, no names); payment status uses the
-// documented payment-status/byStatus route because the unpaid and paid-for-closure views are not exposed by M-065.
+// Refinements under the approved parity policy: M-073 now exposes the exact M-030 ledger reconciliation through
+// M-065, so the overview renders that authoritative result and its typed 409 diagnostic; payroll detail is the
+// M-033 cost view grouped by period/employee (identifiers only, no names); payment status uses the documented
+// payment-status/byStatus route because the unpaid and paid-for-closure views are not exposed by M-065.
 // Binding note: the binder follows the documented M-065 flat {from,to} finance view bodies; M-033's own queries take
 // {period:{from,to}}, so the controller must keep the route adapter and this client aligned.
 // Documentation, indexes, manifests, the shell, runtime, other features and sup_conf_xml were not modified.
@@ -84,6 +85,7 @@ export {
   type FinanceMarginRequest,
   type FinancePeriod,
   type FinancePeriodWindow,
+  type FinanceReconciliationDiagnostic,
   type FinanceRevenueRequest,
   type FinanceTransport,
   type FinanceTransportRequest,
@@ -93,6 +95,8 @@ export {
   type PaymentStatusByStatusView,
   type PaymentStatusGroup,
   type PaymentStatusRequest,
+  type ReconciliationStream,
+  type ReconciliationView,
   type ReportColumnType,
   type ReportDefinitionSummary,
   type ReportExportDescriptor,
@@ -130,11 +134,12 @@ export {
   isFinanceSection,
   isPortedReportResult,
   labelTimeSheetStatus,
+  parseReconciliationMismatch,
   reportAvailabilityLabel,
   resolveFinanceAccess,
   resolveFinancePeriod,
   resolveInvalidPeriodGate,
-  resolveReconciliationStatus,
+  resolveReconciliationPanel,
   todayIsoDate,
   type FinanceAccess,
   type FinanceAuditEvent,
@@ -145,12 +150,12 @@ export {
   type FinanceGate,
   type FinancePeriodPreset,
   type FinancePeriodPresetDefinition,
-  type FinanceReconciliationState,
+  type FinanceReconciliationPanelState,
   type FinanceReconciliationTone,
   type FinanceRefusalReason,
   type FinanceSection,
   type FinanceSectionDefinition,
-  type ReconciliationInput,
+  type ReconciliationPanelInput,
 } from "./model";
 
 import { FinanceWorkspace as DefaultFinanceWorkspace } from "./FinanceWorkspace";

@@ -35,7 +35,7 @@
   </contract>
 
   <notes>
-    <note-0>Implementation evidence: 31 Bun tests (identifier quoting regression included), 93 registered tables (91 public), 149 foreign keys, 343 indexes, 16 forward-only migrations and 38 canonical enum/code sets seeded from module constants. Plus: every DDL identifier is quoted after a reserved-keyword defect (“right”, “group”) was found by live apply; all 16 migrations applied cleanly and re-applied as a no-op on PostgreSQL 16.</note-0>
+    <note-0>Implementation evidence: 31 Bun tests (identifier quoting regression included), 96 registered tables (94 public), 153 foreign keys, 197 declared indexes, 17 forward-only migrations (017 closes the M-075 persistence gaps) and 38 canonical enum/code sets seeded from module constants. Plus: every DDL identifier is quoted after a reserved-keyword defect (“right”, “group”) was found by live apply; all 16 migrations applied cleanly and re-applied as a no-op on PostgreSQL 16.</note-0>
     <note-1>The stand phase operationalises already approved use cases; it adds no business scope.</note-1>
     <note-2>Schema is derived from domain aggregates, not from 1C form layouts, keeping parity logic in the existing modules.</note-2>
     <note-3>PostgreSQL integration tests run in CI through a service container and skip explicitly when DATABASE_URL is absent.</note-3>

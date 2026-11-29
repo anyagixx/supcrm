@@ -1,20 +1,51 @@
 // START_MODULE_CONTRACT (PURPOSE, SCOPE, DEPENDS, LINKS)
-// PURPOSE: Verify the M-067 stand logic with injected fakes: configuration validation, ordered plan with health gates,
-//          smoke failure reporting, reset idempotency, secret-free artifacts, marker hygiene and the SQL-backed
-//          delivery reference ports.
-// SCOPE: Pure unit tests over apps/api/src/stand/index.ts and ./reference-ports.ts; no Docker, network, PostgreSQL or
-//        filesystem access (the reference-port tests use a fake SQL client).
-// DEPENDS: M-067 stand module only.
-// LINKS: docs/modules/M-067.xml; docs/verification/V-M-067.xml.
+// PURPOSE: Verify the M-067 stand logic and the M-077 billing/directory wiring with injected fakes: configuration
+//          validation, ordered plan with health gates, smoke failure reporting, reset idempotency, secret-free
+//          artifacts, marker hygiene, the SQL-backed delivery reference ports, effective-dated rate resolution,
+//          missing-rate refusal, atomic ledger post/replace/unpost and directory display-name lookups.
+// SCOPE: Pure unit tests over apps/api/src/stand/index.ts, ./reference-ports.ts and ./composition.ts; no Docker, network,
+//        PostgreSQL or filesystem access (the reference-port tests use a fake SQL client, the billing ports use the
+//        M-030 in-memory LedgerStore).
+// DEPENDS: M-067 and M-077 stand modules only.
+// LINKS: docs/modules/M-067.xml; docs/verification/V-M-067.xml; docs/modules/M-077.xml; docs/verification/V-M-077.xml.
 // END_MODULE_CONTRACT
 
 import { describe, expect, test } from "bun:test";
-import { createDatabaseFoundation, SYSTEM_CLOCK } from "@sup/data/foundation";
 import {
-  createIdentityAccess,
-  createInMemoryIdentityRepository,
-} from "@sup/domain/identity";
-import { createStandAuthPort, createStandServices } from "./composition";
+  createDatabaseFoundation,
+  formatDecimal,
+  parseDecimal,
+  SYSTEM_CLOCK,
+} from "@sup/data/foundation";
+import {
+  buildTimesheetBridgeMovements,
+  createInMemoryLedgerStore,
+  type BridgeRegisterPosting,
+  type LedgerRecorderRef,
+} from "@sup/data/ledger";
+import {
+  createInMemoryBillingCalendarPort,
+  createInMemoryBillingClientPort,
+  createInMemoryBillingProjectPort,
+  createInMemoryBillingRfcPort,
+  createInMemoryBillingTaskPort,
+  createInMemoryBillingTimePort,
+  createInMemoryTimeSheetBillingStore,
+  createTimeSheetBilling,
+  isTimeSheetBillingError,
+  type CreateTimeSheetInput,
+  type TimeSheetBilling,
+  type TimeSheetBillingActor,
+  type TimeSheetBillingTransaction,
+} from "@sup/domain/billing";
+import { createIdentityAccess, createInMemoryIdentityRepository } from "@sup/domain/identity";
+import {
+  createStandAuthPort,
+  createStandBillingLedgerPort,
+  createStandBillingRatePort,
+  createStandDirectoryPorts,
+  createStandServices,
+} from "./composition";
 import {
   createProblemReferencePorts,
   createProjectReferencePorts,
@@ -662,6 +693,11 @@ describe("M-067 composition wiring (offline)", () => {
     expect(typeof composition.services.tasks.tasks.listTasks).toBe("function");
     expect(typeof composition.services.reporting.queries.execute).toBe("function");
     expect(typeof composition.services.admin.users.listUsers).toBe("function");
+    // M-077/M-074: every directory port is wired and exposes the display-name seam.
+    expect(Object.keys(composition.directories)).toEqual(["employees", "clients", "projects"]);
+    for (const port of Object.values(composition.directories)) {
+      expect(port === undefined ? undefined : typeof port.findDisplayNameById).toBe("function");
+    }
 
     const repository = createInMemoryIdentityRepository();
     const identityAccess = createIdentityAccess({ repository, clock: SYSTEM_CLOCK });
@@ -1074,5 +1110,434 @@ describe("M-067 delivery reference ports (SQL mapping)", () => {
       expect(call.sql).toContain("tenant_id = $1");
       expect(call.params[0]).toBe(TENANT);
     }
+  });
+});
+
+/**
+ * Offline proof of the M-077 rate port: effective-dated resolution is delegated to the M-061 client-hour-rate
+ * resolver, mapped into the M-031 snapshot and never turned into a zero fallback when no row is effective.
+ */
+describe("M-077 billing rate port (offline)", () => {
+  const TENANT = "11111111-1111-4111-8111-111111111111";
+  const CLIENT = "22222222-2222-4222-8222-222222222222";
+  const TASK = "44444444-4444-4444-8444-444444444444";
+  const CONTRACT = "77777777-7777-4777-8777-777777777777";
+  const ADMIN: TimeSheetBillingActor = Object.freeze({
+    id: "66666666-6666-4666-8666-666666666666",
+    kind: "internal" as const,
+    employerId: TENANT,
+    roles: Object.freeze(["administrator"]),
+    permissions: Object.freeze(["payroll:read"]),
+  });
+
+  function documentInput(documentDate = "2025-05-15T00:00:00.000Z"): CreateTimeSheetInput {
+    return {
+      type: "ДляАкта",
+      status: "Согласование",
+      clientId: CLIENT,
+      authorId: ADMIN.id,
+      responsibleId: ADMIN.id,
+      periodStart: "2025-05-01T00:00:00.000Z",
+      periodEnd: "2025-05-31T23:59:59.000Z",
+      documentDate,
+      lines: [{ group: "Задачи", taskId: TASK, clientMinutes: 90, billingMinutes: 120 }],
+    } as unknown as CreateTimeSheetInput;
+  }
+
+  function billingWithRate(ratePort: ReturnType<typeof createStandBillingRatePort>): {
+    readonly billing: TimeSheetBilling;
+    readonly documents: () => number;
+  } {
+    const ledgerStore = createInMemoryLedgerStore();
+    const transactions = createInMemoryTimeSheetBillingStore({ ledgerStore });
+    let sequence = 0;
+    const billing = createTimeSheetBilling({
+      transactions,
+      clock: { now: () => new Date("2025-05-20T00:00:00.000Z") },
+      idGenerator: () => `billing-${++sequence}`,
+      rates: ratePort,
+      clients: createInMemoryBillingClientPort([
+        { id: CLIENT, tenantId: TENANT, payByRfc: false },
+      ]),
+      projects: createInMemoryBillingProjectPort([]),
+      tasks: createInMemoryBillingTaskPort([
+        {
+          id: TASK,
+          tenantId: TENANT,
+          clientId: CLIENT,
+          projectId: null,
+          clientTimeMinutes: 120,
+        },
+      ]),
+      rfcs: createInMemoryBillingRfcPort([]),
+      time: createInMemoryBillingTimePort([]),
+      calendar: createInMemoryBillingCalendarPort({}),
+      ledger: createStandBillingLedgerPort({ tenantId: TENANT, store: ledgerStore }),
+    });
+    return { billing, documents: () => transactions.documents().length };
+  }
+
+  function clientHourRate(clientId: string, effectiveDate: string) {
+    return Object.freeze({
+      id: "88888888-8888-4888-8888-888888888888",
+      tenantId: TENANT,
+      version: 3n,
+      contractId: CONTRACT,
+      clientId,
+      effectiveDate,
+      hourRate: parseDecimal("1000.00"),
+      cloudUserCost: parseDecimal("100.00"),
+      cloudWithinLimitCost: null,
+      cloudOverLimitCost: null,
+      comment: null,
+      createdAt: "2025-01-01T00:00:00.000Z" as never,
+      updatedAt: "2025-01-01T00:00:00.000Z" as never,
+    });
+  }
+
+  test("resolves the rate passed by M-031 for the document business date", async () => {
+    const calls: Array<{ readonly clientId: string; readonly businessDate: string }> = [];
+    const ratePort = createStandBillingRatePort({
+      tenantId: TENANT,
+      rateResolver: {
+        resolveClientHourRate: async (clientId, businessDate) => {
+          calls.push({ clientId, businessDate });
+          return Object.freeze({
+            found: true as const,
+            kind: "clientHour" as const,
+            businessDate,
+            rate: clientHourRate(clientId, "2025-01-01"),
+          });
+        },
+      },
+    });
+    const fixture = billingWithRate(ratePort);
+    const view = await fixture.billing.timeSheets.createTimeSheet(ADMIN, documentInput());
+
+    // The port received the document date (not "today") and returned the effective row's date.
+    expect(calls).toEqual([{ clientId: CLIENT, businessDate: "2025-05-15" }]);
+    expect(view.totals.rate).toBe("1000.00");
+    expect(view.totals.rateEffectiveDate).toBe("2025-01-01");
+    expect(view.totals.taskBillingMinutes).toBe(120);
+
+    const mapped = await ratePort.resolveClientRate({
+      tenantId: TENANT,
+      clientId: CLIENT,
+      businessDate: "2025-05-15",
+    });
+    expect(mapped).toEqual({
+      found: true,
+      rate: {
+        clientId: CLIENT,
+        businessDate: "2025-05-15",
+        effectiveDate: "2025-01-01",
+        contractId: CONTRACT,
+        rate: "1000.00",
+        cloudUserCost: "100.00",
+        cloudWithinLimitCost: null,
+        cloudOverLimitCost: null,
+      },
+    });
+  });
+
+  test("a missing effective rate is a typed refusal and never a zero fallback", async () => {
+    const ratePort = createStandBillingRatePort({
+      tenantId: TENANT,
+      rateResolver: {
+        resolveClientHourRate: async (clientId, businessDate) =>
+          Object.freeze({
+            found: false as const,
+            kind: "clientHour" as const,
+            businessDate,
+            scopeId: clientId,
+            reason: "NO_EFFECTIVE_RATE" as const,
+          }),
+      },
+    });
+    await expect(
+      ratePort.resolveClientRate({
+        tenantId: TENANT,
+        clientId: CLIENT,
+        businessDate: "2025-05-15",
+      }),
+    ).resolves.toEqual({
+      found: false,
+      clientId: CLIENT,
+      businessDate: "2025-05-15",
+      reason: "NO_EFFECTIVE_RATE",
+    });
+
+    const fixture = billingWithRate(ratePort);
+    let failure: unknown = null;
+    try {
+      await fixture.billing.timeSheets.createTimeSheet(ADMIN, documentInput());
+    } catch (error) {
+      failure = error;
+    }
+    if (!isTimeSheetBillingError(failure)) {
+      throw new Error("Expected TIMESHEETBILLING_NO_EFFECTIVE_RATE.");
+    }
+    expect(failure.code).toBe("TIMESHEETBILLING_NO_EFFECTIVE_RATE");
+    // Nothing was persisted: a missing rate cannot produce a zero-priced document.
+    expect(fixture.documents()).toBe(0);
+  });
+
+  test("rejects a cross-tenant query and a port without a resolver or client", async () => {
+    const ratePort = createStandBillingRatePort({
+      tenantId: TENANT,
+      rateResolver: {
+        resolveClientHourRate: async (clientId, businessDate) =>
+          Object.freeze({
+            found: true as const,
+            kind: "clientHour" as const,
+            businessDate,
+            rate: clientHourRate(clientId, "2025-01-01"),
+          }),
+      },
+    });
+    await expect(
+      ratePort.resolveClientRate({
+        tenantId: "99999999-9999-4999-8999-999999999999",
+        clientId: CLIENT,
+        businessDate: "2025-05-15",
+      }),
+    ).rejects.toMatchObject({ code: "DEMOSTAND_INVALID_INPUT" });
+    expect(() => createStandBillingRatePort({ tenantId: "" })).toThrow(
+      /tenantId must be a non-empty trimmed string/u,
+    );
+    expect(() => createStandBillingRatePort({ tenantId: TENANT })).toThrow(
+      /requires a PgClient or an M-061 client-hour-rate resolver/u,
+    );
+  });
+});
+
+/**
+ * Offline proof of the M-077 ledger port over the M-030 ledger service and the in-memory LedgerStore: posting replaces
+ * one recorder's movements together with aggregates, identical/updated replays never double totals, and unposting
+ * removes all three timesheet registers.
+ */
+describe("M-077 billing ledger port (offline)", () => {
+  const TENANT = "11111111-1111-4111-8111-111111111111";
+  const CLIENT = "22222222-2222-4222-8222-222222222222";
+  const PROJECT = "33333333-3333-4333-8333-333333333333";
+  const RECORDER: LedgerRecorderRef = Object.freeze({
+    documentType: "ЛистУчета",
+    id: "55555555-5555-4555-8555-555555555555",
+    tenantId: TENANT,
+  });
+  const ADMIN: TimeSheetBillingActor = Object.freeze({
+    id: "66666666-6666-4666-8666-666666666666",
+    kind: "internal" as const,
+    employerId: TENANT,
+    roles: Object.freeze(["administrator"]),
+    permissions: Object.freeze(["payroll:read"]),
+  });
+  const MARKER = "[BillingWiring][StandBillingLedgerPort][BLOCK_POST]";
+
+  function bridge(invoiced: string, earned: string): readonly BridgeRegisterPosting[] {
+    return buildTimesheetBridgeMovements({
+      recorder: RECORDER,
+      documentPeriod: "2025-05-15T00:00:00.000Z",
+      clientId: CLIENT,
+      projectId: PROJECT,
+      payByRfc: false,
+      header: { invoiced, earned },
+      rfcLines: [],
+      detailLines: [{ subProjectId: null, invoiced, earned }],
+    });
+  }
+
+  function fixture() {
+    const store = createInMemoryLedgerStore();
+    const transaction = Object.freeze({
+      id: "billing-tx-1",
+      repository: {},
+      ledger: store.transaction,
+    }) as unknown as TimeSheetBillingTransaction;
+    const lines: string[] = [];
+    let sequence = 0;
+    const port = createStandBillingLedgerPort({
+      tenantId: TENANT,
+      store,
+      idGenerator: () => `movement-${++sequence}`,
+      logger: { info: (message: string) => lines.push(message) },
+    });
+    return { store, transaction, port, lines };
+  }
+
+  test("posts, replaces by recorder and unposts inside the caller transaction", async () => {
+    const f = fixture();
+    const first = await f.port.postBridge(f.transaction, bridge("1200.00", "1000.00"));
+    expect(first.status).toBe("posted");
+    expect(first.results.map((result) => result.register)).toEqual([
+      "ПотериПоЛУВР",
+      "ПотериПоЛУВРДетали",
+    ]);
+    expect(f.lines.some((line) => line.includes(MARKER))).toBe(true);
+
+    const header = await f.store.readMovements(
+      f.store.transaction,
+      "ПотериПоЛУВР",
+      RECORDER,
+    );
+    expect(header).toHaveLength(1);
+    expect(formatDecimal(header[0]!.resources["Выставлено"]!)).toBe("1200.00");
+    const details = await f.store.readMovements(
+      f.store.transaction,
+      "ПотериПоЛУВРДетали",
+      RECORDER,
+    );
+    expect(details).toHaveLength(1);
+    const aggregates = await f.store.readAggregates(
+      f.store.transaction,
+      "ПотериПоЛУВР",
+    );
+    expect(aggregates).toHaveLength(1);
+    expect(formatDecimal(aggregates[0]!.resources["Выставлено"]!.receipt)).toBe("1200.00");
+    expect(formatDecimal(aggregates[0]!.resources["Заработано"]!.receipt)).toBe("1000.00");
+
+    // Replay with new amounts replaces the recorder rows instead of adding a second movement.
+    const replaced = await f.port.postBridge(f.transaction, bridge("1300.00", "1100.00"));
+    expect(replaced.status).toBe("posted");
+    expect(replaced.results[0]!.replacedLineCount).toBe(1);
+    const headerAfter = await f.store.readMovements(
+      f.store.transaction,
+      "ПотериПоЛУВР",
+      RECORDER,
+    );
+    expect(headerAfter).toHaveLength(1);
+    expect(formatDecimal(headerAfter[0]!.resources["Выставлено"]!)).toBe("1300.00");
+    const aggregatesAfter = await f.store.readAggregates(
+      f.store.transaction,
+      "ПотериПоЛУВР",
+    );
+    expect(formatDecimal(aggregatesAfter[0]!.resources["Выставлено"]!.receipt)).toBe("1300.00");
+
+    const unposted = await f.port.unpost(f.transaction, RECORDER, ADMIN);
+    expect(unposted.map((result) => [result.register, result.status])).toEqual([
+      ["ОплатаПоRFC", "no-movements"],
+      ["ПотериПоЛУВР", "unposted"],
+      ["ПотериПоЛУВРДетали", "unposted"],
+    ]);
+    for (const register of ["ОплатаПоRFC", "ПотериПоЛУВР", "ПотериПоЛУВРДетали"] as const) {
+      await expect(
+        f.store.readMovements(f.store.transaction, register, RECORDER),
+      ).resolves.toHaveLength(0);
+    }
+    await expect(
+      f.store.readAggregates(f.store.transaction, "ПотериПоЛУВР"),
+    ).resolves.toHaveLength(0);
+  });
+
+  test("validates the whole bridge before any write", async () => {
+    const f = fixture();
+    const validHeader = bridge("1200.00", "1000.00")[0]!;
+    const invalidDetail: BridgeRegisterPosting = {
+      register: "ПотериПоЛУВРДетали",
+      recorder: RECORDER,
+      lines: [
+        {
+          period: "2025-05-15T00:00:00.000Z",
+          dimensions: { Клиент: CLIENT, Проект: PROJECT, Подпроект: null },
+          resources: { Выставлено: "-1.00", Заработано: "0.00" },
+        },
+      ],
+    };
+    await expect(
+      f.port.postBridge(f.transaction, [validHeader, invalidDetail]),
+    ).rejects.toMatchObject({
+      code: "LEDGERENGINE_INVALID_INPUT",
+      reason: "resource-sign-mismatch",
+    });
+    // The valid header was not persisted because validation runs before the first write.
+    await expect(
+      f.store.readMovements(f.store.transaction, "ПотериПоЛУВР", RECORDER),
+    ).resolves.toHaveLength(0);
+  });
+
+  test("fails closed without a tenant or a ledger transaction", async () => {
+    expect(() => createStandBillingLedgerPort({ tenantId: " " })).toThrow(
+      /tenantId must be a non-empty trimmed string/u,
+    );
+    const f = fixture();
+    const withoutLedger = Object.freeze({
+      id: "billing-tx-2",
+      repository: {},
+      ledger: null,
+    }) as unknown as TimeSheetBillingTransaction;
+    await expect(
+      f.port.postBridge(withoutLedger, bridge("1200.00", "1000.00")),
+    ).rejects.toMatchObject({ code: "DEMOSTAND_PRECONDITION_FAILED" });
+    await expect(
+      f.port.unpost(
+        { ...withoutLedger } as TimeSheetBillingTransaction,
+        { ...RECORDER, tenantId: "99999999-9999-4999-8999-999999999999" },
+        ADMIN,
+      ),
+    ).rejects.toMatchObject({ code: "DEMOSTAND_INVALID_INPUT" });
+  });
+});
+
+/**
+ * Offline proof of the M-074 directory ports: employee display names come from the M-061 workforce repository, client
+ * names from counterparties, and project names from one tenant-scoped SQL read; unknown rows stay null.
+ */
+describe("M-077 directory ports (offline)", () => {
+  const TENANT = "11111111-1111-4111-8111-111111111111";
+  const CLIENT = "22222222-2222-4222-8222-222222222222";
+  const PROJECT = "33333333-3333-4333-8333-333333333333";
+
+  test("maps employee, counterparty and project display names", async () => {
+    const projectCalls: Array<{ readonly sql: string; readonly params: readonly unknown[] }> = [];
+    const ports = createStandDirectoryPorts({
+      tenantId: TENANT,
+      sql: {
+        rows: async (statement: string, params: readonly unknown[] = []) => {
+          projectCalls.push({ sql: statement, params });
+          return params[1] === PROJECT ? [{ name: "Проект Альфа" }] : [];
+        },
+      } as unknown as StandSql,
+      employees: {
+        findById: async (id: string) =>
+          id === "emp-name"
+            ? ({ name: "Демо Менеджер", lastName: "Менеджеров", firstName: "Демо", middleName: null } as never)
+            : id === "emp-composed"
+              ? ({ name: null, lastName: "Иванов", firstName: "Иван", middleName: "Иванович" } as never)
+              : null,
+      } as never,
+      counterparties: {
+        findById: async (id: string) =>
+          id === CLIENT ? ({ name: "ООО Ромашка" } as never) : null,
+      } as never,
+    });
+
+    await expect(ports.employees?.findDisplayNameById("emp-name")).resolves.toBe("Демо Менеджер");
+    await expect(ports.employees?.findDisplayNameById("emp-composed")).resolves.toBe(
+      "Иванов Иван Иванович",
+    );
+    await expect(ports.employees?.findDisplayNameById("emp-missing")).resolves.toBeNull();
+    await expect(ports.clients?.findDisplayNameById(CLIENT)).resolves.toBe("ООО Ромашка");
+    await expect(ports.clients?.findDisplayNameById("missing")).resolves.toBeNull();
+    await expect(ports.projects?.findDisplayNameById(PROJECT)).resolves.toBe("Проект Альфа");
+    await expect(ports.projects?.findDisplayNameById("missing")).resolves.toBeNull();
+
+    expect(projectCalls).toHaveLength(2);
+    for (const call of projectCalls) {
+      expect(call.sql).toContain("tenant_id = $1");
+      expect(call.sql).toContain("is_deleted = false");
+      expect(call.params[0]).toBe(TENANT);
+    }
+    expect(projectCalls[0]!.params[1]).toBe(PROJECT);
+  });
+
+  test("fails closed for a malformed tenant", () => {
+    expect(() =>
+      createStandDirectoryPorts({
+        tenantId: "",
+        sql: { rows: async () => [] } as unknown as StandSql,
+        employees: { findById: async () => null } as never,
+        counterparties: { findById: async () => null } as never,
+      }),
+    ).toThrow(/tenantId must be a non-empty trimmed string/u);
   });
 });

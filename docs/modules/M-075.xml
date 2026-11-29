@@ -1,0 +1,40 @@
+<M-075 NAME="PersistenceGaps" TYPE="DATA_LAYER" STATUS="done">
+  <purpose>Close the deferred persistence gaps: workload snapshots, attendance history and leave notifications.</purpose>
+  <path>packages/data/src/postgres/delivery/index.ts</path>
+  <source-path>packages/data/src/postgres/delivery/index.ts</source-path>
+  <test-path>packages/data/src/postgres/delivery/index.test.ts</test-path>
+  <depends>M-026,M-027,M-028,M-060,M-062,M-063</depends>
+  <verification-ref>V-M-075</verification-ref>
+
+  <annotations>
+    <symbol-migration017PersistenceGaps PURPOSE="Add the missing tables and history kinds without touching existing ones." />
+    <symbol-createWorkloadSnapshotRepository PURPOSE="Persist and read workload snapshots per employee and period." />
+    <symbol-createAttendanceHistoryRepository PURPOSE="Persist attendance/schedule history rows." />
+    <symbol-createLeaveNotificationRepository PURPOSE="Persist leave notification intents idempotently." />
+  </annotations>
+
+  <contract>
+    <purpose>Close the deferred persistence gaps: workload snapshots, attendance history and leave notifications.</purpose>
+    <inputs>
+      <param name="executor" type="PgExecutor" description="Transaction-bound executor from the composition root." />
+      <param name="options" type="DeliveryRepositoryOptions" description="Tenant, clock, id generator and logger." />
+    </inputs>
+    <outputs>
+      <param name="repositories" type="GapRepositories" description="Port-compatible repositories for the three deferred ports." />
+    </outputs>
+    <errors>
+      <error code="POSTGRESDELIVERY_VERSION_CONFLICT" description="Optimistic version mismatch." />
+      <error code="POSTGRESDELIVERY_NOT_FOUND" description="Missing row within the tenant scope." />
+      <error code="POSTGRESDELIVERY_INVALID_INPUT" description="Malformed input rejected before SQL." />
+    </errors>
+    <invariants>
+      <invariant-1>Migration 017 is forward-only and additive; earlier migrations and checksums stay unchanged.</invariant-1>
+      <invariant-2>Snapshots and notifications are idempotent by natural key.</invariant-2>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-1>Unblocks full M-026/M-027/M-028 composition in the stand.</note-1>
+  </notes>
+  <CrossLink to="UC-015" relation="implements" />
+</M-075>

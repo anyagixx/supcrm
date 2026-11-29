@@ -1,0 +1,25 @@
+<V-M-075 MODULE="M-075" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/data/src/postgres/delivery/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/data/src/postgres/delivery/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Migration 017 applies additively and the three repositories round-trip data.</scenario-1>
+    <scenario-2 kind="failure">A stale version or missing row returns the typed error.</scenario-2>
+    <scenario-3 kind="side-effect">Snapshots and leave notifications are idempotent by natural key.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[PersistenceGaps][WorkloadSnapshotRepository][BLOCK_UPSERT_SNAPSHOT]</marker-1>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets, payloads or personal data may appear in test logs.</note-2>
+  </notes>
+</V-M-075>

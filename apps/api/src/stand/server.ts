@@ -21,6 +21,9 @@
 // END_MODULE_MAP
 
 // START_CHANGE_SUMMARY
+// 2026-11-29 | M-077 domain-http wiring.
+// - Pass the composition's M-074 directory display-name ports into createDomainRoutes so finance/report rows carry
+//   employee/client/project names, and await the M-072 auditReady seed before the listener serves its first request.
 // 2026-11-29 | M-067 stand entrypoint.
 // - Load NODE_ENV/LOG_LEVEL/BUSINESS_TIME_ZONE/DATABASE_URL through M-001 loadRuntimeConfig (staging default) and keep
 //   the database URL out of every log line.
@@ -399,6 +402,11 @@ export async function bootstrapStand(options: {
     logger: databaseLogger,
     businessTimeZone: config.publicConfig.businessTimeZone,
   });
+  // M-072: resolve the empty-trail audit seed before the first request so /api/v1/admin/audit is never empty on load.
+  const auditSeeded = await composition.auditReady;
+  if (auditSeeded) {
+    logger.info("[AdminAuditRead][StandServer][BLOCK_AUDIT_READY] audit evidence seeded");
+  }
   const auth = createStandAuthPort({
     identityAccess,
     identityRepository: composition.repositories.identity,
@@ -410,6 +418,7 @@ export async function bootstrapStand(options: {
     services: composition.services,
     auth,
     logger: databaseLogger,
+    directories: composition.directories,
   });
   const app = new Hono();
   const startedAt = Date.now();

@@ -12,10 +12,11 @@ import {
   formatCount,
   formatMoney,
   formatReportCell,
+  parseReconciliationMismatch,
   reportAvailabilityLabel,
   resolveFinanceAccess,
   resolveFinancePeriod,
-  resolveReconciliationStatus,
+  resolveReconciliationPanel,
   type ClientCreditRequest,
   type ClientCreditView,
   type CostView,
@@ -25,12 +26,14 @@ import {
   type FinanceMarginRequest,
   type FinancePeriod,
   type FinancePeriodWindow,
+  type FinanceReconciliationDiagnostic,
   type FinanceRevenueRequest,
   type FinanceSection,
   type FinanceTransportRequest,
   type MarginView,
   type PaymentStatusByStatusView,
   type PaymentStatusRequest,
+  type ReconciliationView,
   type ReportDefinitionSummary,
   type ReportQueryDeferred,
   type ReportQueryRequest,
@@ -256,6 +259,51 @@ function payrollView(period: FinancePeriod): CostView {
   };
 }
 
+function reconcileView(period: FinancePeriod, ledgerLineCount = 42): ReconciliationView {
+  return {
+    status: "ok",
+    period: windowFor(period),
+    generatedAt: "2026-03-15T09:00:00.000Z",
+    income: {
+      stream: "income",
+      viewTotal: "1234567.89",
+      ledgerTotal: "1234567.89",
+      difference: "0.00",
+    },
+    expense: {
+      stream: "expense",
+      viewTotal: "987654.32",
+      ledgerTotal: "987654.32",
+      difference: "0.00",
+    },
+    tolerance: "0.00",
+    reconciled: true,
+    ledgerLineCount,
+  };
+}
+
+function reconciliationMismatchError(
+  diagnostic: FinanceReconciliationDiagnostic = {
+    stream: "income",
+    viewTotal: "1234567.89",
+    ledgerTotal: "1234567.88",
+    difference: "0.01",
+    tolerance: "0.00",
+  },
+): Record<string, unknown> {
+  return {
+    status: 409,
+    code: "DOMAINHTTP_VERSION_CONFLICT",
+    field: diagnostic.stream,
+    details: [
+      { field: "viewTotal", message: diagnostic.viewTotal },
+      { field: "ledgerTotal", message: diagnostic.ledgerTotal },
+      { field: "difference", message: diagnostic.difference },
+      { field: "tolerance", message: diagnostic.tolerance },
+    ],
+  };
+}
+
 const REPORT_CATALOGUE: readonly ReportDefinitionSummary[] = Object.freeze([
   {
     id: "client-credit",
@@ -411,6 +459,7 @@ interface ApiCalls {
   readonly credit: ClientCreditRequest[];
   readonly payment: PaymentStatusRequest[];
   readonly payroll: FinancePeriod[];
+  readonly reconcile: FinancePeriod[];
   reports: number;
   readonly run: ReportQueryRequest[];
 }
@@ -432,6 +481,7 @@ function makeApi(overrides: Partial<FinanceApi> = {}): FinanceApiHarness {
     credit: [],
     payment: [],
     payroll: [],
+    reconcile: [],
     reports: 0,
     run: [],
   };
@@ -446,6 +496,7 @@ function makeApi(overrides: Partial<FinanceApi> = {}): FinanceApiHarness {
       isFebruary(request) ? marginView(request, "111111.11") : marginView(request, "246913.57"),
     clientCredit: async (request) => creditView(request),
     paymentStatus: async (request) => paymentView(request),
+    reconcile: async (period) => reconcileView(period),
     payrollCost: async (period) => payrollView(period),
     listReports: async () => REPORT_CATALOGUE,
     runReport: async (request) => runResult(request),
@@ -471,6 +522,10 @@ function makeApi(overrides: Partial<FinanceApi> = {}): FinanceApiHarness {
     paymentStatus: async (request) => {
       calls.payment.push(request);
       return impl.paymentStatus(request);
+    },
+    reconcile: async (period) => {
+      calls.reconcile.push(period);
+      return impl.reconcile(period);
     },
     payrollCost: async (period) => {
       calls.payroll.push(period);
@@ -563,26 +618,66 @@ describe("M-070 exact decimal formatting", () => {
     expect(resolveFinancePeriod("current-month", "not-a-date")).toBeNull();
   });
 
-  test("reconciliation status is explicit for every server state", () => {
-    expect(resolveReconciliationStatus({ loading: true, failed: false, status: undefined, unmatchedTaskCount: undefined }).label).toBe(
-      "Сверка выполняется…",
-    );
-    expect(resolveReconciliationStatus({ loading: false, failed: true, status: undefined, unmatchedTaskCount: undefined })).toMatchObject({
+  test("authoritative reconciliation panel is explicit for every state", () => {
+    expect(resolveReconciliationPanel({ pending: true, error: null, view: undefined })).toMatchObject({
+      tone: "pending",
+      label: "Сверка выполняется…",
+    });
+    expect(resolveReconciliationPanel({ pending: false, error: new Error("down"), view: undefined })).toMatchObject({
       tone: "unavailable",
       label: "Сверка недоступна",
+      retryable: true,
     });
-    expect(resolveReconciliationStatus({ loading: false, failed: false, status: "no-data", unmatchedTaskCount: 0 })).toMatchObject({
-      tone: "empty",
-      label: "Нет данных за период",
+    expect(
+      resolveReconciliationPanel({
+        pending: false,
+        error: null,
+        view: { ...reconcileView(MARCH), status: "no-data" },
+      }),
+    ).toMatchObject({ tone: "empty", label: "Нет данных за период" });
+    expect(
+      resolveReconciliationPanel({ pending: false, error: null, view: reconcileView(MARCH) }),
+    ).toMatchObject({ tone: "reconciled", label: "Сверено с реестром M-030" });
+    const mismatch = resolveReconciliationPanel({
+      pending: false,
+      error: reconciliationMismatchError(),
+      view: undefined,
     });
-    expect(resolveReconciliationStatus({ loading: false, failed: false, status: "ok", unmatchedTaskCount: 3 })).toMatchObject({
-      tone: "gap",
-      label: `Расхождение: 3 задач без себестоимости`,
+    expect(mismatch).toMatchObject({
+      tone: "mismatch",
+      label: "Расхождение при сверке: доходы",
+      diagnostic: {
+        stream: "income",
+        viewTotal: "1234567.89",
+        ledgerTotal: "1234567.88",
+        difference: "0.01",
+        tolerance: "0.00",
+      },
     });
-    expect(resolveReconciliationStatus({ loading: false, failed: false, status: "ok", unmatchedTaskCount: 0 })).toMatchObject({
-      tone: "reconciled",
-      label: "Сверено по маржинальному отчёту",
+  });
+
+  test("the mismatch parser accepts only the typed exact diagnostic", () => {
+    expect(
+      parseReconciliationMismatch({
+        status: 409,
+        code: "DOMAINHTTP_VERSION_CONFLICT",
+        field: "expense",
+        details: [
+          { path: "/viewTotal", message: "10.00" },
+          { path: "/ledgerTotal", message: "9.99" },
+          { path: "/difference", message: "0.01" },
+          { path: "/tolerance", message: "0.00" },
+        ],
+      }),
+    ).toEqual({
+      stream: "expense",
+      viewTotal: "10.00",
+      ledgerTotal: "9.99",
+      difference: "0.01",
+      tolerance: "0.00",
     });
+    expect(parseReconciliationMismatch({ status: 403, code: "DOMAINHTTP_POLICY_VIOLATION" })).toBeNull();
+    expect(parseReconciliationMismatch(new Error("transport down"))).toBeNull();
   });
 });
 
@@ -656,7 +751,7 @@ describe("M-070 access gates", () => {
     expect(screen.getByRole("button", { name: "Обзор" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: "Биллинг" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Отчёты" })).toBeDefined();
-    await screen.findByText(shown("1234567", "89"));
+    await screen.findAllByText(shown("1234567", "89"));
     expect(harness.calls.revenue).toHaveLength(1);
   });
 
@@ -674,34 +769,54 @@ describe("M-070 access gates", () => {
 // ---------------------------------------------------------------------------
 
 describe("M-070 finance overview", () => {
-  test("renders the four exact totals and the reconciliation status", async () => {
-    renderFinance();
-    const billedAmount = await screen.findByText(shown("1234567", "89"));
+  test("renders the four exact totals and the authoritative reconciliation result", async () => {
+    const { harness } = renderFinance();
+    const billedCard = (await screen.findByText("Выручка · выставлено")).closest("li");
+    expect(billedCard).not.toBeNull();
+    const billedAmount = within(billedCard as HTMLElement).getByText(shown("1234567", "89"));
     expect(billedAmount.textContent).toBe(money("1234567", "89"));
     expect(screen.getByText(shown("1000000", "05"))).toBeDefined();
-    expect(screen.getByText(shown("987654", "32"))).toBeDefined();
-    expect(screen.getByText(shown("246913", "57"))).toBeDefined();
     expect(screen.getByText("Выручка · выставлено")).toBeDefined();
     expect(screen.getByText("Себестоимость")).toBeDefined();
     expect(screen.getByText("Маржа (прибыль)")).toBeDefined();
-    expect(screen.getByText("Сверено по маржинальному отчёту")).toBeDefined();
-    expect(screen.getByText(/Отдельная сверка с реестром операций M-030/)).toBeDefined();
+
+    const region = screen.getByRole("region", { name: "Статус сверки" });
+    expect(await within(region).findByText("Сверено с реестром M-030")).toBeDefined();
+    const totals = within(region).getByLabelText("Сверка с реестром M-030");
+    expect(within(totals).getByText("Доходы · представление")).toBeDefined();
+    expect(within(totals).getByText("Доходы · реестр M-030")).toBeDefined();
+    expect(within(totals).getByText("Расходы · представление")).toBeDefined();
+    expect(within(totals).getAllByText(shown("1234567", "89")).length).toBeGreaterThan(0);
+    expect(within(totals).getAllByText(shown("987654", "32")).length).toBeGreaterThan(0);
+    expect(within(totals).getByText("Строк реестра")).toBeDefined();
+    expect(harness.calls.reconcile).toEqual([MARCH]);
   });
 
-  test("a non-zero unmatched-task count renders an explicit reconciliation gap", async () => {
+  test("a typed mismatch renders the exact diagnostic instead of a derived gap", async () => {
     const harness = makeApi({
-      financeMargin: async (request) => marginView(request, "246913.57", 3),
+      reconcile: async () => {
+        throw reconciliationMismatchError();
+      },
     });
     renderFinance({ harness });
-    expect(await screen.findByText("Расхождение: 3 задач без себестоимости")).toBeDefined();
-    expect(screen.getByText(/Выручка по этим задачам не сопоставлена с расходом/)).toBeDefined();
+    const region = screen.getByRole("region", { name: "Статус сверки" });
+    expect(await within(region).findByText("Расхождение при сверке: доходы")).toBeDefined();
+    const diagnostic = within(region).getByLabelText("Диагностика расхождения");
+    expect(within(diagnostic).getByText("Доходы · представление")).toBeDefined();
+    expect(within(diagnostic).getByText(shown("1234567", "89"))).toBeDefined();
+    expect(within(diagnostic).getByText(shown("1234567", "88"))).toBeDefined();
+    expect(within(diagnostic).getByText(shown("0", "01"))).toBeDefined();
+    expect(within(diagnostic).getByText("Допуск")).toBeDefined();
+    expect(within(diagnostic).getByText(shown("0", "00"))).toBeDefined();
+    expect(within(region).queryByRole("alert")).toBeNull();
   });
 
   test("changing the period preset issues new queries with the new business-date range", async () => {
     const { harness } = renderFinance();
-    await screen.findByText(shown("1234567", "89"));
+    await screen.findAllByText(shown("1234567", "89"));
     expect(harness.calls.revenue[0]).toMatchObject({ from: MARCH.from, to: MARCH.to });
     expect(harness.calls.margin[0]).toMatchObject({ from: MARCH.from, to: MARCH.to });
+    expect(harness.calls.reconcile[0]).toEqual(MARCH);
 
     const user = userEvent.setup();
     await user.selectOptions(screen.getByLabelText("Период"), "previous-month");
@@ -711,6 +826,7 @@ describe("M-070 finance overview", () => {
     expect(harness.calls.revenue.at(-1)).toMatchObject({ from: FEBRUARY.from, to: FEBRUARY.to });
     expect(harness.calls.cost.at(-1)).toMatchObject({ from: FEBRUARY.from, to: FEBRUARY.to });
     expect(harness.calls.margin.at(-1)).toMatchObject({ from: FEBRUARY.from, to: FEBRUARY.to });
+    expect(harness.calls.reconcile.at(-1)).toEqual(FEBRUARY);
     expect(screen.getByText(/01\.02\.2026 — 28\.02\.2026/)).toBeDefined();
   });
 
@@ -719,6 +835,7 @@ describe("M-070 finance overview", () => {
       financeRevenue: () => new Promise<RevenueView>(() => undefined),
       financeCost: () => new Promise<CostView>(() => undefined),
       financeMargin: () => new Promise<MarginView>(() => undefined),
+      reconcile: () => new Promise<ReconciliationView>(() => undefined),
     });
     renderFinance({ harness });
     const statuses = screen.getAllByRole("status");
@@ -726,7 +843,7 @@ describe("M-070 finance overview", () => {
     expect(screen.getByText("Сверка выполняется…")).toBeDefined();
   });
 
-  test("a failed query renders an alert and retries into the exact totals", async () => {
+  test("a failed overview query renders an alert and retries into the exact totals", async () => {
     let attempts = 0;
     const harness = makeApi({
       financeRevenue: async (request) => {
@@ -736,21 +853,42 @@ describe("M-070 finance overview", () => {
       },
     });
     renderFinance({ harness });
-    expect(await screen.findByRole("alert")).toBeDefined();
-    expect(screen.getByText("Не удалось загрузить финансовые показатели.")).toBeDefined();
+    expect(await screen.findByText("Не удалось загрузить финансовые показатели.")).toBeDefined();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Повторить" }));
-    expect(await screen.findByText(shown("1234567", "89"))).toBeDefined();
+    expect(await screen.findAllByText(shown("1234567", "89"))).not.toHaveLength(0);
     expect(screen.queryByText("Не удалось загрузить финансовые показатели.")).toBeNull();
   });
 
-  test("a no-data margin view reports the empty reconciliation state", async () => {
+  test("a reconciliation transport failure stays retryable and never fabricates a status", async () => {
+    let attempts = 0;
     const harness = makeApi({
-      financeMargin: async (request) => ({ ...marginView(request, "0.00"), status: "no-data" }),
+      reconcile: async (period) => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("reconcile down");
+        return reconcileView(period);
+      },
+    });
+    renderFinance({ harness });
+    const region = screen.getByRole("region", { name: "Статус сверки" });
+    expect(await within(region).findByText("Сверка недоступна")).toBeDefined();
+    expect(within(region).getByRole("alert")).toBeDefined();
+    expect(within(region).getByText("Не удалось получить результат сверки с реестром M-030 за выбранный период.")).toBeDefined();
+
+    const user = userEvent.setup();
+    await user.click(within(region).getByRole("button", { name: "Повторить" }));
+    expect(await within(region).findByText("Сверено с реестром M-030")).toBeDefined();
+    expect(within(region).queryByRole("alert")).toBeNull();
+  });
+
+  test("a no-data reconciliation result reports the empty state", async () => {
+    const harness = makeApi({
+      reconcile: async (period) => ({ ...reconcileView(period), status: "no-data" }),
     });
     renderFinance({ harness });
     expect(await screen.findByText("Нет данных за период")).toBeDefined();
+    expect(screen.getByText(/нет ни строк представлений, ни оборотов реестра M-030/)).toBeDefined();
   });
 });
 
@@ -923,6 +1061,142 @@ describe("M-070 reports workspace", () => {
 });
 
 // ---------------------------------------------------------------------------
+// M-074 directory names
+// ---------------------------------------------------------------------------
+
+describe("M-074 directory names in finance tables", () => {
+  test("payroll renders ФИО when resolved and falls back to the employee id", async () => {
+    const harness = makeApi({
+      payrollCost: async (period) => {
+        const view = payrollView(period);
+        return {
+          ...view,
+          groups: [
+            { ...view.groups[0]!, employeeName: "Иванов Иван Иванович" },
+            view.groups[1]!,
+          ],
+        };
+      },
+    });
+    renderFinance({ section: "payroll", harness });
+
+    const table = await screen.findByRole("table", { name: "Себестоимость по сотрудникам за период" });
+    expect(within(table).getByText("Иванов Иван Иванович")).toBeDefined();
+    expect(within(table).queryByText("emp-1")).toBeNull();
+    expect(within(table).getByText("emp-2")).toBeDefined();
+    expect(within(table).getAllByText(shown("200000", "50")).length).toBeGreaterThan(0);
+    expect(within(table).getByRole("rowheader", { name: "Итого" })).toBeDefined();
+  });
+
+  test("payroll falls back to the employee id when no name is provided", async () => {
+    renderFinance({ section: "payroll" });
+    const table = await screen.findByRole("table", { name: "Себестоимость по сотрудникам за период" });
+    expect(within(table).getByText("emp-1")).toBeDefined();
+    expect(within(table).getByText("emp-2")).toBeDefined();
+  });
+
+  test("billing renders client and project names with raw-id fallback", async () => {
+    const harness = makeApi({
+      financeRevenue: async (request) => {
+        const view = revenueView(request, "1234567.89", "1000000.05");
+        return {
+          ...view,
+          groups: [
+            { ...view.groups[0]!, clientName: "ООО Ромашка", projectName: "Проект Ромашка" },
+            {
+              ...view.groups[0]!,
+              clientId: "client-2",
+              clientName: null,
+              projectId: "project-2",
+              projectName: null,
+              billed: "1.00",
+              earned: "1.00",
+            },
+          ],
+        };
+      },
+      clientCredit: async (request) => {
+        const view = creditView(request);
+        return { ...view, rows: [{ ...view.rows[0]!, clientName: "ООО Ромашка" }] };
+      },
+    });
+    renderFinance({ section: "billing", harness });
+
+    const revenue = await screen.findByRole("table", { name: "Выручка по клиентам за период" });
+    expect(within(revenue).getByText("ООО Ромашка")).toBeDefined();
+    expect(within(revenue).getByText("Проект Ромашка")).toBeDefined();
+    expect(within(revenue).getByText("client-2")).toBeDefined();
+    expect(within(revenue).getByText("project-2")).toBeDefined();
+    const revenueHeaders = within(revenue).getAllByRole("columnheader");
+    expect(revenueHeaders.map((header) => header.textContent)).toContain("Проект");
+    for (const header of revenueHeaders) expect(header.getAttribute("scope")).toBe("col");
+
+    const credit = screen.getByRole("table", { name: "Кредит по клиентам за период" });
+    expect(within(credit).getByText("ООО Ромашка")).toBeDefined();
+    expect(within(credit).queryByText("client-1")).toBeNull();
+    expect(within(credit).getAllByText(shown("299999", "50")).length).toBeGreaterThan(0);
+  });
+
+  test("reports render a name column when the row provides one, totals unchanged", async () => {
+    const harness = makeApi({
+      runReport: async (): Promise<ReportQuerySuccess> => {
+        const base = portedReport(MARCH);
+        return {
+          ...base,
+          columns: [
+            { id: "clientId", title: "Клиент", type: "reference", decimals: null, alignment: "left", total: "none" },
+            { id: "amount", title: "Сумма", type: "decimal", decimals: 2, alignment: "right", total: "sum" },
+          ],
+          groupings: ["clientId"],
+          rows: [
+            {
+              key: ["client-1"],
+              values: { clientId: "client-1", clientIdName: "ООО Ромашка", amount: "1500.00" },
+            },
+            {
+              key: ["client-2"],
+              values: { clientId: "client-2", clientIdName: "ООО Василёк", amount: "250.40" },
+            },
+          ],
+          totals: { amount: "1750.40" },
+          page: { offset: 0, limit: 100, totalRows: 2, hasMore: false },
+        };
+      },
+    });
+    renderFinance({ section: "reports", harness });
+    const user = userEvent.setup();
+    await screen.findByLabelText("Отчёт");
+    await user.click(screen.getByRole("button", { name: "Выполнить отчёт" }));
+
+    const table = await screen.findByRole("table", { name: "Кредит по клиентам" });
+    const headers = within(table).getAllByRole("columnheader");
+    expect(headers.map((header) => header.textContent)).toEqual([
+      "Клиент",
+      "Клиент (наименование)",
+      "Сумма",
+    ]);
+    for (const header of headers) expect(header.getAttribute("scope")).toBe("col");
+    expect(within(table).getByText("ООО Ромашка")).toBeDefined();
+    expect(within(table).getByText("ООО Василёк")).toBeDefined();
+    expect(within(table).getAllByText(shown("1750", "40")).length).toBeGreaterThan(0);
+    expect(within(table).getByRole("rowheader", { name: "Итого" })).toBeDefined();
+  });
+
+  test("reports without a resolved name keep their exact server columns", async () => {
+    renderFinance({ section: "reports" });
+    const user = userEvent.setup();
+    await screen.findByLabelText("Отчёт");
+    await user.click(screen.getByRole("button", { name: "Выполнить отчёт" }));
+    const table = await screen.findByRole("table", { name: "Кредит по клиентам" });
+    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+      "Клиент",
+      "Выставлено (без ЛУВРа)",
+      "Выставлено (В ЛУВРе но не оплачено)",
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Accessibility and safety
 // ---------------------------------------------------------------------------
 
@@ -942,8 +1216,9 @@ describe("M-070 accessibility and safety", () => {
     const live = screen.getByText("Сверка выполняется…").closest("[aria-live]");
     expect(live?.getAttribute("aria-live")).toBe("polite");
 
-    await screen.findByText(shown("1234567", "89"));
-    expect(screen.getByText("Сверено по маржинальному отчёту").closest("[aria-live]")).toBeDefined();
+    await screen.findAllByText(shown("1234567", "89"));
+    await screen.findByText("Сверено с реестром M-030");
+    expect(screen.getByText("Сверено с реестром M-030").closest("[aria-live]")).toBeDefined();
   });
 
   test("the feature never calls fetch and imports only React, TanStack Query and the shell", () => {
@@ -999,18 +1274,25 @@ describe("M-070 accessibility and safety", () => {
     await api.paymentStatus({ from: MARCH.from, to: MARCH.to });
     expect(recorded[4]).toMatchObject({ method: "POST", path: "/api/v1/finance/payment-status" });
 
-    await api.payrollCost(MARCH);
+    await api.reconcile(MARCH);
     expect(recorded[5]).toEqual({
+      method: "POST",
+      path: "/api/v1/finance/reconcile",
+      body: { from: MARCH.from, to: MARCH.to },
+    });
+
+    await api.payrollCost(MARCH);
+    expect(recorded[6]).toEqual({
       method: "GET",
       path: "/api/v1/payroll/cost",
       query: { from: MARCH.from, to: MARCH.to },
     });
 
     await api.listReports();
-    expect(recorded[6]).toEqual({ method: "GET", path: "/api/v1/reports" });
+    expect(recorded[7]).toEqual({ method: "GET", path: "/api/v1/reports" });
 
     await api.runReport({ reportId: "client-credit", period: MARCH });
-    expect(recorded[7]).toEqual({
+    expect(recorded[8]).toEqual({
       method: "POST",
       path: "/api/v1/reports/query",
       headers: { "idempotency-key": "test-key-0001" },

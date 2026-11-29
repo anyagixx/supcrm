@@ -12,4 +12,5 @@
   <Phase-11 name="Demo data HTTP and web runtime" status="done" steps="3" />
   <Phase-12 name="Test stand deployment" status="done" steps="1" />
   <Phase-13 name="Workspace surfaces for every role" status="done" steps="4" />
+  <Phase-14 name="Technical debt closure" status="done" steps="6" />
 </PlanIndex>

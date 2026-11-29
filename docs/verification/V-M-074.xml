@@ -1,0 +1,24 @@
+<V-M-074 MODULE="M-074" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/api/src/domain-http/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/api/src/domain-http/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Finance and payroll rows include resolved employee, client and project names.</scenario-1>
+    <scenario-2 kind="failure">Missing directory rows return null names instead of invented labels.</scenario-2>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[DirectoryNamesProjection][NameResolver][BLOCK_RESOLVE_NAMES]</marker-1>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets, payloads or personal data may appear in test logs.</note-2>
+  </notes>
+</V-M-074>

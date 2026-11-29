@@ -44,7 +44,7 @@
   <notes>
     <note-1>Parity-first baseline: preserve confirmed active behavior; fixes require separate approval.</note-1>
     <note-2>Contract refined under the approved implementation policy to the actual API; purpose, scope, dependencies and architecture are unchanged.</note-2>
-    <note-3>Dump evidence: all 45 report folders enumerated in dump order; each definition carries its main data-composition schema path, parameters, groupings, totals and role grants. Ten reports are ported with exact formulas and ten golden fixtures; the remaining thirty-five are typed structured deferrals that return no rows and no totals.</note-3>
+    <note-3>Dump evidence: all 45 report folders enumerated in dump order; each definition carries its main data-composition schema path, parameters, groupings, totals and role grants. Twelve reports are ported with exact formulas and twelve golden fixtures (M-076 added billing-task-analysis and labor-cost-analytics); the remaining thirty-three are typed structured deferrals that return no rows and no totals.</note-3>
     <note-4>Deferred: layout-only and BSL-overridden reports, the non-terminating margin percentage column, the cartesian unpaid-RFC join and the type-mismatched inactive-RFC branch; no infobase export exists, so fixtures are hand-computed from the confirmed schemas.</note-4>
   </notes>
   <CrossLink to="UC-016" relation="implements" />

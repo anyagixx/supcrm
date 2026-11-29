@@ -77,6 +77,7 @@ import {
 } from "./tables/delivery";
 import { comments, notes, readReceipts, reminders } from "./tables/collaboration";
 import {
+  attendanceHistoryEntries,
   dailyAttendance,
   dailyReportLines,
   dailyWorkReports,
@@ -86,8 +87,9 @@ import {
   workEntries,
   workScheduleDays,
   workSchedules,
+  workloadSnapshots,
 } from "./tables/time";
-import { leaveMovements, leaveRequests } from "./tables/leave";
+import { leaveMovements, leaveNotifications, leaveRequests } from "./tables/leave";
 import {
   billingRateSnapshots,
   ledgerAggregates,
@@ -212,8 +214,11 @@ export const timeContext = {
   dailyAttendance,
   presenceEvents,
   productionCalendarDays,
+  workloadSnapshots,
+  attendanceHistoryEntries,
   leaveRequests,
   leaveMovements,
+  leaveNotifications,
 } as const;
 
 export const financeContext = {
@@ -423,4 +428,23 @@ export function listContextTables(): readonly { context: SchemaContextName; tabl
         tables: Object.freeze(Object.values(SCHEMA_CONTEXTS[context]) as PgTable[]),
       })),
   );
+}
+
+/**
+ * Forward table groups that must be rendered after the frozen 001-016 prefix.
+ * They exist so M-075 can add the deferred persistence tables additively: the earlier migrations
+ * keep their exact SQL and checksums, and the new tables (plus their own RLS policies) land in
+ * migration 017. The registry, metadata and convention validator see them through listTableGroups().
+ */
+export const LATE_TABLE_GROUPS: readonly MigrationGroup[] = Object.freeze([
+  {
+    id: "017_persistence_gaps",
+    context: "time",
+    tables: Object.freeze([workloadSnapshots, attendanceHistoryEntries, leaveNotifications]),
+  },
+]);
+
+/** Every table-bearing migration group in dependency order, including the late M-075 group. */
+export function listTableGroups(): readonly MigrationGroup[] {
+  return Object.freeze([...MIGRATION_GROUPS, ...LATE_TABLE_GROUPS]);
 }

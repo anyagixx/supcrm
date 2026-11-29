@@ -1,0 +1,38 @@
+<M-072 NAME="AdminAuditRead" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Expose the audited administration trail as a filtered read model and enable the admin audit screen.</purpose>
+  <path>apps/api/src/domain-http/routes/admin.ts</path>
+  <source-path>apps/api/src/domain-http/routes/admin.ts</source-path>
+  <test-path>apps/api/src/domain-http/index.test.ts</test-path>
+  <depends>M-003,M-054,M-060,M-063,M-065,M-071</depends>
+  <verification-ref>V-M-072</verification-ref>
+
+  <annotations>
+    <symbol-registerAuditRead PURPOSE="Register GET /api/v1/admin/audit with filters, pagination and a stable envelope." />
+    <symbol-createAuditReadModel PURPOSE="Query persisted audit rows with permission-gated, payload-free projections." />
+    <symbol-toAdminAuditView PURPOSE="Project stored audit entries without before/after payloads or secrets." />
+  </annotations>
+
+  <contract>
+    <purpose>Expose the audited administration trail as a filtered read model and enable the admin audit screen.</purpose>
+    <inputs>
+      <param name="actor" type="DomainHttpActor" description="Administrator actor with user:manage." />
+      <param name="query" type="AuditQuery" description="Bounded filters: action, outcome, target kind, actor, date range, page." />
+    </inputs>
+    <outputs>
+      <param name="page" type="AdminAuditPage" description="Filtered audit rows plus totals, deterministic ordering." />
+    </outputs>
+    <errors>
+      <error code="ADMINAUDITREAD_INVALID_INPUT" description="Malformed filter, page or date range." />
+      <error code="ADMINAUDITREAD_POLICY_VIOLATION" description="Actor is not an administrator." />
+    </errors>
+    <invariants>
+      <invariant-1>Only server-projected fields are returned; payloads, reasons and secrets never leave the module.</invariant-1>
+      <invariant-2>The persisted audit trail is append-only and never rewritten by reads.</invariant-2>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-1>Extends M-054's append-only sink with a read model over platform.audit_entries; M-071 gains the audit tab data path.</note-1>
+  </notes>
+  <CrossLink to="UC-015" relation="implements" />
+</M-072>

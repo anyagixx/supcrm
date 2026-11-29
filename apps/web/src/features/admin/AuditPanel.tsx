@@ -1,8 +1,9 @@
 // START_CONTRACT: AuditPanel
 /**
- * Read-only audit trail with bounded filters and a detail region. The `before`/`after` snapshots
- * from M-054 are deliberately never rendered: the detail states that the change body is withheld,
- * so passwords, tokens, hashes and internal payloads cannot leak through the audit screen.
+ * Read-only administration audit trail backed by GET /api/v1/admin/audit (M-072). The server projects a
+ * payload-free row, so this panel renders only bounded metadata: no before/after snapshot, reason text,
+ * secret, hash or error payload can reach the DOM. Filters, pagination and the empty/refusal states are
+ * fully driven by the injected AdminApi; the browser never calls fetch itself.
  */
 import { useId, useMemo, useState } from "react";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
@@ -11,6 +12,7 @@ import { Badge, Button } from "@sup/web/shell";
 import {
   ADMIN_AUDIT_ACTIONS,
   ADMIN_AUDIT_OUTCOMES,
+  ADMIN_AUDIT_PAGE_SIZE,
   ADMIN_AUDIT_TARGET_KINDS,
   presentAdminError,
   type AdminApi,
@@ -24,10 +26,11 @@ import {
   ADMIN_AUDIT_OUTCOME_LABELS,
   ADMIN_AUDIT_TARGET_LABELS,
   ADMIN_QUERY_ROOT,
+  auditActionLabel,
+  auditTargetLabel,
   createAdminQueryClient,
   describeAuditEntry,
   formatAdminDateTime,
-  isBoundedErrorCode,
   validateAuditFilter,
 } from "./model";
 
@@ -47,13 +50,22 @@ export function AuditPanel(props: AuditPanelProps) {
   );
 }
 
-function AuditPanelBody({ api }: AuditPanelProps) {
+function AuditPanelBody({ api, canManage }: AuditPanelProps) {
   const actionId = useId();
   const outcomeId = useId();
-  const targetId = useId();
+  const targetKindId = useId();
+  const targetIdId = useId();
+  const actorIdId = useId();
+  const fromId = useId();
+  const toId = useId();
   const [action, setAction] = useState<"all" | AdminAuditAction>("all");
   const [outcome, setOutcome] = useState<"all" | AdminAuditOutcome>("all");
   const [targetKind, setTargetKind] = useState<"all" | AdminAuditTargetKind>("all");
+  const [targetId, setTargetId] = useState("");
+  const [actorId, setActorId] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [offset, setOffset] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const validation = useMemo(
@@ -62,8 +74,14 @@ function AuditPanelBody({ api }: AuditPanelProps) {
         ...(action === "all" ? {} : { action }),
         ...(outcome === "all" ? {} : { outcome }),
         ...(targetKind === "all" ? {} : { targetKind }),
+        ...(targetId.trim().length === 0 ? {} : { targetId }),
+        ...(actorId.trim().length === 0 ? {} : { actorId }),
+        ...(from.length === 0 ? {} : { from }),
+        ...(to.length === 0 ? {} : { to }),
+        limit: ADMIN_AUDIT_PAGE_SIZE,
+        offset,
       }),
-    [action, outcome, targetKind],
+    [action, outcome, targetKind, targetId, actorId, from, to, offset],
   );
 
   const auditQuery = useQuery({
@@ -73,26 +91,39 @@ function AuditPanelBody({ api }: AuditPanelProps) {
       validation.ok ? validation.filter : "invalid",
     ],
     queryFn: () => api.listAudit(validation.ok ? validation.filter : undefined),
-    enabled: validation.ok,
+    enabled: validation.ok && canManage,
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
 
-  const entries = auditQuery.data ?? [];
-  const selected = selectedId === null ? null : entries.find((entry) => entry.id === selectedId) ?? null;
+  const page = auditQuery.data;
+  const entries = page?.rows ?? [];
+  const total = page?.total ?? 0;
+  const selected =
+    selectedId === null ? null : entries.find((entry) => entry.id === selectedId) ?? null;
 
-  const announce = !validation.ok
-    ? "Фильтр аудита отклонён."
-    : auditQuery.isPending
-      ? "Загрузка журнала аудита."
-      : auditQuery.isError
-        ? "Не удалось загрузить журнал аудита."
-        : `Записей аудита: ${entries.length}.`;
+  const announce = !canManage
+    ? "Журнал аудита недоступен: нет права user:manage."
+    : !validation.ok
+      ? "Фильтр аудита отклонён."
+      : auditQuery.isPending
+        ? "Загрузка журнала аудита."
+        : auditQuery.isError
+          ? "Не удалось загрузить журнал аудита."
+          : `Записей аудита: ${String(total)}.`;
+
+  function resetPage(): void {
+    setOffset(0);
+    setSelectedId(null);
+  }
 
   function openDetail(entry: AdminAuditEntry): void {
     setSelectedId(entry.id);
   }
+
+  const hasPrevious = offset > 0;
+  const hasNext = page !== undefined && offset + entries.length < total;
 
   return (
     <section className="sup-admin__section" aria-labelledby="admin-audit-title">
@@ -101,17 +132,24 @@ function AuditPanelBody({ api }: AuditPanelProps) {
           Журнал аудита
         </h2>
         <p className="sup-admin__count">
-          {auditQuery.data === undefined ? "Загрузка…" : `Записей: ${auditQuery.data.length}`}
+          {page === undefined ? "Загрузка…" : `Записей: ${String(total)}`}
         </p>
       </div>
       <p className="sup-admin__hint">
-        Журнал доступен только для чтения. Состав изменения (значения до и после) не отображается, чтобы не
-        раскрывать пароли, токены, хеши и внутренние данные.
+        Журнал доступен только для чтения. Сервер возвращает только метаданные записи: состав изменения
+        (значения до и после), текст причины, пароли, токены и хеши в ответ не попадают.
       </p>
 
       <p className="sup-admin__announce" role="status" aria-live="polite">
         {announce}
       </p>
+
+      {!canManage ? (
+        <div className="sup-admin__state sup-admin__state--error" role="alert">
+          <p>Раздел администрирования доступен только администратору с правом user:manage.</p>
+          <code className="sup-admin__code">ADMINWORKSPACE_POLICY_VIOLATION</code>
+        </div>
+      ) : null}
 
       <div className="sup-admin__filters" role="group" aria-label="Фильтры журнала аудита">
         <div className="sup-admin__field">
@@ -122,7 +160,10 @@ function AuditPanelBody({ api }: AuditPanelProps) {
             id={actionId}
             className="sup-admin__select"
             value={action}
-            onChange={(event) => setAction(event.target.value as "all" | AdminAuditAction)}
+            onChange={(event) => {
+              setAction(event.target.value as "all" | AdminAuditAction);
+              resetPage();
+            }}
           >
             <option value="all">Все действия</option>
             {ADMIN_AUDIT_ACTIONS.map((value) => (
@@ -140,7 +181,10 @@ function AuditPanelBody({ api }: AuditPanelProps) {
             id={outcomeId}
             className="sup-admin__select"
             value={outcome}
-            onChange={(event) => setOutcome(event.target.value as "all" | AdminAuditOutcome)}
+            onChange={(event) => {
+              setOutcome(event.target.value as "all" | AdminAuditOutcome);
+              resetPage();
+            }}
           >
             <option value="all">Все результаты</option>
             {ADMIN_AUDIT_OUTCOMES.map((value) => (
@@ -151,14 +195,17 @@ function AuditPanelBody({ api }: AuditPanelProps) {
           </select>
         </div>
         <div className="sup-admin__field">
-          <label className="sup-admin__label" htmlFor={targetId}>
+          <label className="sup-admin__label" htmlFor={targetKindId}>
             Тип объекта
           </label>
           <select
-            id={targetId}
+            id={targetKindId}
             className="sup-admin__select"
             value={targetKind}
-            onChange={(event) => setTargetKind(event.target.value as "all" | AdminAuditTargetKind)}
+            onChange={(event) => {
+              setTargetKind(event.target.value as "all" | AdminAuditTargetKind);
+              resetPage();
+            }}
           >
             <option value="all">Все объекты</option>
             {ADMIN_AUDIT_TARGET_KINDS.map((value) => (
@@ -167,6 +214,70 @@ function AuditPanelBody({ api }: AuditPanelProps) {
               </option>
             ))}
           </select>
+        </div>
+        <div className="sup-admin__field">
+          <label className="sup-admin__label" htmlFor={targetIdId}>
+            Идентификатор объекта
+          </label>
+          <input
+            id={targetIdId}
+            className="sup-admin__input"
+            type="text"
+            value={targetId}
+            maxLength={200}
+            placeholder="Например, job-run"
+            onChange={(event) => {
+              setTargetId(event.target.value);
+              resetPage();
+            }}
+          />
+        </div>
+        <div className="sup-admin__field">
+          <label className="sup-admin__label" htmlFor={actorIdId}>
+            Инициатор (ID)
+          </label>
+          <input
+            id={actorIdId}
+            className="sup-admin__input"
+            type="text"
+            value={actorId}
+            maxLength={200}
+            placeholder="Идентификатор сотрудника"
+            onChange={(event) => {
+              setActorId(event.target.value);
+              resetPage();
+            }}
+          />
+        </div>
+        <div className="sup-admin__field">
+          <label className="sup-admin__label" htmlFor={fromId}>
+            С даты
+          </label>
+          <input
+            id={fromId}
+            className="sup-admin__input"
+            type="date"
+            value={from}
+            onChange={(event) => {
+              setFrom(event.target.value);
+              resetPage();
+            }}
+          />
+        </div>
+        <div className="sup-admin__field">
+          <label className="sup-admin__label" htmlFor={toId}>
+            По дату
+          </label>
+          <input
+            id={toId}
+            className="sup-admin__input"
+            type="date"
+            value={to}
+            onChange={(event) => {
+              setTo(event.target.value);
+              resetPage();
+            }}
+          />
         </div>
       </div>
 
@@ -177,11 +288,11 @@ function AuditPanelBody({ api }: AuditPanelProps) {
         </div>
       ) : null}
 
-      {validation.ok && auditQuery.isPending ? (
+      {validation.ok && canManage && auditQuery.isPending ? (
         <p className="sup-admin__state">Загрузка журнала аудита…</p>
       ) : null}
 
-      {validation.ok && auditQuery.isError ? (
+      {validation.ok && canManage && auditQuery.isError ? (
         <div className="sup-admin__state sup-admin__state--error" role="alert">
           <p>{presentAdminError(auditQuery.error).message}</p>
           <code className="sup-admin__code">{presentAdminError(auditQuery.error).code}</code>
@@ -193,11 +304,13 @@ function AuditPanelBody({ api }: AuditPanelProps) {
         </div>
       ) : null}
 
-      {validation.ok && auditQuery.data !== undefined && entries.length === 0 ? (
-        <p className="sup-admin__state">Записи аудита не найдены. Измените фильтры и повторите поиск.</p>
+      {validation.ok && canManage && page !== undefined && entries.length === 0 ? (
+        <p className="sup-admin__state">
+          Записи аудита не найдены. Измените фильтры и повторите поиск.
+        </p>
       ) : null}
 
-      {validation.ok && entries.length > 0 ? (
+      {validation.ok && canManage && entries.length > 0 ? (
         <div className="sup-admin__table-wrapper">
           <table className="sup-admin__table">
             <caption>Журнал аудита</caption>
@@ -208,7 +321,7 @@ function AuditPanelBody({ api }: AuditPanelProps) {
                 <th scope="col">Результат</th>
                 <th scope="col">Объект</th>
                 <th scope="col">Инициатор</th>
-                <th scope="col">Код ошибки</th>
+                <th scope="col">Причина</th>
                 <th scope="col">Детали</th>
               </tr>
             </thead>
@@ -216,21 +329,19 @@ function AuditPanelBody({ api }: AuditPanelProps) {
               {entries.map((entry) => (
                 <tr key={entry.id} className="sup-admin__row">
                   <th scope="row" className="sup-admin__numeric">
-                    {formatAdminDateTime(entry.at)}
+                    {formatAdminDateTime(entry.occurredAt)}
                   </th>
-                  <td>{ADMIN_AUDIT_ACTION_LABELS[entry.action]}</td>
+                  <td>{auditActionLabel(entry.action)}</td>
                   <td>
-                    <Badge tone={entry.outcome === "failure" ? "warning" : "success"}>
+                    <Badge tone={outcomeTone(entry.outcome)}>
                       {ADMIN_AUDIT_OUTCOME_LABELS[entry.outcome]}
                     </Badge>
                   </td>
                   <td>
-                    {ADMIN_AUDIT_TARGET_LABELS[entry.targetKind]} · {entry.targetId}
+                    {auditTargetLabel(entry.targetKind)} · {entry.targetId ?? "—"}
                   </td>
-                  <td>
-                    {entry.actorKind === "client" ? "Клиент" : "Сотрудник"} · {entry.actorId}
-                  </td>
-                  <td className="sup-admin__numeric">{isBoundedErrorCode(entry.errorCode)}</td>
+                  <td>{entry.actorId ?? "—"}</td>
+                  <td>{entry.reasonPresent ? "указана" : "скрыта"}</td>
                   <td>
                     <div className="sup-admin__actions">
                       <Button
@@ -246,6 +357,31 @@ function AuditPanelBody({ api }: AuditPanelProps) {
               ))}
             </tbody>
           </table>
+          <nav className="sup-admin__actions" aria-label="Постраничный просмотр журнала аудита">
+            <Button
+              variant="secondary"
+              disabled={!hasPrevious}
+              onClick={() => {
+                setOffset(Math.max(0, offset - ADMIN_AUDIT_PAGE_SIZE));
+                setSelectedId(null);
+              }}
+            >
+              Назад
+            </Button>
+            <span aria-live="polite">
+              {`Показаны ${String(offset + 1)}–${String(offset + entries.length)} из ${String(total)}`}
+            </span>
+            <Button
+              variant="secondary"
+              disabled={!hasNext}
+              onClick={() => {
+                setOffset(offset + ADMIN_AUDIT_PAGE_SIZE);
+                setSelectedId(null);
+              }}
+            >
+              Дальше
+            </Button>
+          </nav>
         </div>
       ) : null}
 
@@ -265,29 +401,31 @@ function AuditPanelBody({ api }: AuditPanelProps) {
             <dt>Идентификатор записи</dt>
             <dd>{selected.id}</dd>
             <dt>Время</dt>
-            <dd>{formatAdminDateTime(selected.at)}</dd>
+            <dd>{formatAdminDateTime(selected.occurredAt)}</dd>
             <dt>Действие</dt>
-            <dd>{ADMIN_AUDIT_ACTION_LABELS[selected.action]}</dd>
+            <dd>{auditActionLabel(selected.action)}</dd>
             <dt>Результат</dt>
             <dd>{ADMIN_AUDIT_OUTCOME_LABELS[selected.outcome]}</dd>
             <dt>Объект</dt>
             <dd>
-              {ADMIN_AUDIT_TARGET_LABELS[selected.targetKind]} · {selected.targetId}
+              {auditTargetLabel(selected.targetKind)} · {selected.targetId ?? "—"}
             </dd>
             <dt>Инициатор</dt>
-            <dd>
-              {selected.actorKind === "client" ? "Клиент" : "Сотрудник"} · {selected.actorId}
-            </dd>
-            <dt>Корреляция</dt>
-            <dd>{selected.correlationId}</dd>
-            <dt>Код ошибки</dt>
-            <dd>{isBoundedErrorCode(selected.errorCode)}</dd>
+            <dd>{selected.actorId ?? "—"}</dd>
+            <dt>Причина</dt>
+            <dd>{selected.reasonPresent ? "указана (текст не передаётся)" : "скрыта"}</dd>
             <dt>Состав изменения</dt>
-            <dd>Скрыт: значения до и после не отображаются.</dd>
+            <dd>Сервер не передаёт значения до и после: журнал не содержит полезной нагрузки.</dd>
           </dl>
         </section>
       )}
     </section>
   );
+}
+
+function outcomeTone(outcome: AdminAuditOutcome): "success" | "warning" | "neutral" {
+  if (outcome === "failure") return "warning";
+  if (outcome === "denied") return "neutral";
+  return "success";
 }
 // END_CONTRACT: AuditPanel

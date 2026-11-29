@@ -9,12 +9,15 @@
 // id/optionalId/isoTimestamp/wholeMinutes -> reusable bounded primitives
 // Task*/Project*/Rfc*/Problem*/Release*/WorkEntry*/Leave*/TimeSheet* -> command and query schemas
 // Finance*/Report*/ClientTask*/EditorSave* -> read, analytics and editor schemas
+// adminAuditQuery/adminAuditPage -> bounded M-072 audit filters and the payload-free page contract
 // END_MODULE_MAP
 
 // START_CHANGE_SUMMARY
 // - Add validated versioned REST schemas for every M-065 endpoint group.
 // - Keep client task creation fields present but non-authoritative; server scope comes from the actor.
 // - Validate canonical statuses, priorities, dates, pagination and exact decimal strings.
+// - Reuse the flat business-date period for the M-073 reconciliation route.
+// - Add the M-072 bounded audit query (action/outcome/target/actor/date, limit/offset caps) and page schema.
 // END_CHANGE_SUMMARY
 
 import { z } from "zod";
@@ -358,6 +361,9 @@ export const financePeriodBody = z.object({
   to: isoDate,
 });
 
+/** M-073 keeps the same flat business-date body; reconciliation takes no grouping or client filters. */
+export const financeReconcileBody = financePeriodBody;
+
 export const financeRevenueBody = financePeriodBody.extend({
   groupBy: z.array(z.enum(["period", "client", "project"])).max(3).optional(),
   clientId: z.string().max(200).optional(),
@@ -464,3 +470,45 @@ export type TimeSheetCreateBody = z.infer<typeof createTimeSheetBody>;
 export type ClientTaskCreateBody = z.infer<typeof clientTaskCreateBody>;
 export type EditorSaveBody = z.infer<typeof editorSaveBody>;
 export type ReportQueryBody = z.infer<typeof reportQueryBody>;
+
+// ---------------------------------------------------------------------------
+// M-072 administration audit read schemas
+// ---------------------------------------------------------------------------
+
+/** Inclusive business-date filter value; the composition root applies the timezone. */
+export const adminAuditDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, {
+  message: "must be an ISO date (YYYY-MM-DD).",
+});
+
+export const adminAuditQuery = z.object({
+  action: z.string().min(1).max(120).optional(),
+  outcome: z.enum(["success", "failure", "denied"]).optional(),
+  targetKind: z.string().min(1).max(120).optional(),
+  targetId: z.string().min(1).max(200).optional(),
+  actorId: z.string().min(1).max(200).optional(),
+  from: adminAuditDate.optional(),
+  to: adminAuditDate.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+});
+
+/** Payload-free audit row; the OpenAPI contract documents exactly these fields. */
+export const adminAuditReadRow = z.object({
+  id: z.string(),
+  occurredAt: z.string(),
+  actorId: z.string().nullable(),
+  action: z.string(),
+  outcome: z.enum(["success", "failure", "denied"]),
+  targetKind: z.string(),
+  targetId: z.string().nullable(),
+  reasonPresent: z.boolean(),
+});
+
+export const adminAuditPage = z.object({
+  rows: z.array(adminAuditReadRow),
+  total: z.number().int().min(0),
+  limit: z.number().int().min(1).max(200),
+  offset: z.number().int().min(0),
+});
+
+export type AdminAuditQuery = z.infer<typeof adminAuditQuery>;

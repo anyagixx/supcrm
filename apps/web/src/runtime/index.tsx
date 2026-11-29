@@ -36,8 +36,8 @@
 // LoginRequest to /api/v1/session/login through the injected fetch-like client and stores only the issued opaque tokens.
 // Reuses M-065 createFetchTransport/toWorkbenchApi/toEntityApi/toClientPortalApi plus the feature-owned M-069/M-070
 // adapters; the M-068 projects and M-071 admin adapters are constructed here over the same session transport, with
-// If-Match + idempotency-key on writes and typed feature errors. Admin listAudit stays typed-unavailable because M-054
-// exposes no audit read model. A session-aware wrapper turns 401 into an accessible re-login panel and transport
+// If-Match + idempotency-key on writes and typed feature errors. Admin listAudit reads the M-072
+// GET /api/v1/admin/audit payload-free page. A session-aware wrapper turns 401 into an accessible re-login panel and transport
 // failures into a retry surface. Route audiences/permissions are delegated to M-008 checkPermissionAccess with a
 // deny-by-default catalogue; 403 is neutral (no route label) and unknown paths are 404.
 // Client routes assert their props recursively (payroll, rate, internal comment, secret keys are rejected) before mounting.

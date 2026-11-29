@@ -1,0 +1,25 @@
+<V-M-072 MODULE="M-072" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/api/src/domain-http/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/api/src/domain-http/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">An administrator lists the audit trail with filters and deterministic ordering.</scenario-1>
+    <scenario-2 kind="failure">A non-administrator receives a typed policy denial.</scenario-2>
+    <scenario-3 kind="failure">Audit payloads, reasons and secrets never appear in the response.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[AdminAuditRead][AuditReadModel][BLOCK_QUERY]</marker-1>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets, payloads or personal data may appear in test logs.</note-2>
+  </notes>
+</V-M-072>

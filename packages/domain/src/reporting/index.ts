@@ -31,6 +31,7 @@
 // ReportDefinition/ReportColumnDefinition/ReportParameterDefinition/ReportRolePolicy/ReportAvailability -> the report definition model.
 // REPORT_REGISTRY/DUMP_REPORT_SOURCES -> the 45 enumerated dump reports and their one-to-one definitions.
 // REPORT_GOLDEN_FIXTURES/assertGoldenFixture -> fixture format and golden harness for ported reports.
+// ReportCoverageReport/assertReportCoverage -> ported-vs-deferral proof with reasons, fixture ids and no unexplained entry.
 // ReportingLedgerPort/ReportingBillingPort/ReportingPayrollPort/ReportingFinancePort/ReportingTaskPort/ReportingWorkforcePort/ReportingCalendarPort -> injected read-only query ports.
 // createReportingAnalytics -> composition root over ports, clock, logger and business timezone.
 // createInMemoryReportingPorts -> deterministic test adapters for the seven ports.
@@ -85,6 +86,42 @@
 //   _REGISTRY_INCOMPLETE and _FIXTURE_MISMATCH were added so callers can act on each condition; purpose, scope,
 //   dependencies and architecture are unchanged.
 // - Implementation evidence: Bun tests, strict typecheck and canonical mygrace verify for V-M-053.
+// 2026-11-29 | M-076 report coverage. Re-read all 35 deferred DCS/object-module/forms evidence and
+// classified each definition strictly against the existing ReportingPorts read models:
+// - Newly ported (2), both with hand-computed golden fixtures:
+//   billing-task-analysis (АнализЗадачПоБилингу): the DCS drives completed tasks
+//   (Статус = Сделано) from the billing date through the production calendar and exposes the
+//   day/week/month/quarter/year variants plus ВремяФакт = ВремяФактОтвественного +
+//   ВремяФактИсполнителя and ВремяДляКлиента. The evaluator derives the fact split from the
+//   canonical participation rows, client time from the ЗадачиДляОплаты projection, computes the
+//   business-date period parts (ISO week start/end/number, month, quarter, year) and reproduces
+//   the dump's Sum totals. ДатаПриемки is not modelled by the task read model and is a typed
+//   deferred column (always null, never guessed).
+//   labor-cost-analytics (АналитикаТрудозатрат): the DCS groups Сотрудник > Задача >
+//   КраткоеОписание, totals the client, responsible, executor and total hours, and repeats the
+//   task's two role aggregates on both the responsible and the executor row (the worker join is by
+//   author, not by row). The evaluator reproduces that exact row shape and repetition from
+//   participation minutes by employee plus the client-time projection, with the dump's employee/task
+//   ordering and Sum totals.
+// - No port method was added: both formulas are fully derivable from the existing
+//   tasks.listTasks / billing.listParticipationRows / billing.listClientWorkRows /
+//   workforce.listEmployees projections, so ReportingPorts, the production adapter and the
+//   composition root are untouched.
+// - Coverage: 12 ported + 33 structured deferrals = 45. checkCoverage now returns one entry per
+//   report with its state, evaluator, fixture id, reason and blockedBy, plus missingFixtures,
+//   orphanFixtures and unexplained; stats adds withFixture. assertReportCoverage proves the
+//   invariant and throws REPORTINGANALYTICS_REGISTRY_INCOMPLETE or _FIXTURE_MISMATCH.
+// - Remaining 33 deferrals keep their precise reasons: 5 layout-only reports with no DCS
+//   (ДвиженияДокумента, ЗагруженностьРазработчикаДинамика, КалендарьОтпусков, ПраваДоступа,
+//   СтруктураПодчиненности); 5 BSL/tree/config-semantics reports that need an infobase run
+//   (НезакрытыеRFC's cross-enum predicate, ТекущиеСтатусыRFC, the two ТопЗависших matrices,
+//   ПотериПоОценкеЗадачРФС); 4 non-terminating DCS ratios/averages (ДлительностьСтатусовЗадач,
+//   ОтчетПоОблакам, СреднееКоличествоЧасовВЗадаче, ФинансовыйОтчет); and 19 reports whose source
+//   registers/projections are not modelled by the platform (task plan/fact accumulators, status
+//   history, work reports, presence/work-time, calls, cloud accounts, leave accruals, production
+//   volume, RFC agreed hours, task system/type, acceptance-date grouping).
+// - No existing test was weakened: the exact coverage counts were updated (10/35 -> 12/33) and four
+//   coverage-invariant tests were added; all 45 reporting tests pass.
 // END_CHANGE_SUMMARY
 
 import {
@@ -1051,8 +1088,12 @@ const ANALIZ_MANAGER_DEF = defineReport({
   totals: ["actualHours", "executorHours", "responsibleHours", "clientHours"],
   capabilities: capabilities({ pivot: true }),
   ...deferred(
-    "The five DCS variants pivot the same fact set by client/executor/date and the schema derives ВремяФакт from the task time aggregate; the reporting task read model does not yet expose the plan/fact per-participation split or the variant matrix.",
-    ["task read model: per-participation fact minutes", "variant matrix execution"],
+    "The DCS restricts rows to the current employee (the task responsible, or the responsible's curator when the responsible is a trainee) and groups by Задача.ДатаПриемки through the production calendar; the task read model exposes neither the curator/trainee relation nor the acceptance timestamp, so the employee scope and date dimension cannot be reproduced.",
+    [
+      "task read model: responsible curator/trainee relation",
+      "task read model: acceptance timestamp (ДатаПриемки)",
+      "period variant matrix execution",
+    ],
   ),
 });
 
@@ -1066,15 +1107,45 @@ const ANALIZ_BILLING_DEF = defineReport({
   parameters: [
     periodParameter("periodStart", "Дата начала", "ДатаНачала"),
     periodParameter("periodEnd", "Дата конца", "ДатаКонца"),
+    filterParameter("client", "Клиент", "Задача.Клиент", "filter", false),
+    filterParameter(
+      "responsible",
+      "Ответственный",
+      "Задача.Ответственный",
+      "filter",
+      false,
+    ),
+    filterParameter("executor", "Исполнитель", "Задача.Исполнитель", "filter", false),
+    filterParameter("project", "Проект", "Задача.Проект", "filter", false),
+    filterParameter("subproject", "Подпроект", "Задача.ПодПроект", "filter", false),
   ],
-  groupings: ["date"],
+  groupings: [
+    "year",
+    "month",
+    "quarter",
+    "weekStart",
+    "weekEnd",
+    "weekNumber",
+    "date",
+    "task",
+    "responsible",
+    "executor",
+    "subproject",
+    "client",
+    "project",
+  ],
   columns: [
+    stringColumn("year", "Год", "Год"),
+    stringColumn("month", "Месяц", "Месяц"),
+    stringColumn("quarter", "Квартал", "Квартал"),
+    stringColumn("weekStart", "Неделя", "Неделя"),
+    stringColumn("weekEnd", "Номер недели", "НомерНедели"),
+    stringColumn("weekNumber", "Неделя число", "НеделяЧисло"),
     stringColumn("date", "Дата", "Дата"),
     referenceColumn("task", "Задача", "Задача"),
-    stringColumn("client", "Клиент", "Клиент"),
-    stringColumn("responsible", "Ответственный", "Ответственный"),
-    stringColumn("executor", "Исполнитель", "Исполнитель"),
     decimalColumn("actualHours", "Время факт", 2, "sum", "ВремяФакт"),
+    stringColumn("responsible", "Ответственный", "Ответственный"),
+    dateColumn("acceptanceDate", "Дата приемки", "ДатаПриемки"),
     decimalColumn(
       "executorHours",
       "Время факт исполнителя",
@@ -1082,6 +1153,10 @@ const ANALIZ_BILLING_DEF = defineReport({
       "sum",
       "ВремяФактИсполнителя",
     ),
+    stringColumn("executor", "Исполнитель", "Исполнитель"),
+    referenceColumn("subproject", "Подпроект", "ПодПроект"),
+    stringColumn("client", "Клиент", "Клиент"),
+    stringColumn("project", "Проект", "Проект"),
     decimalColumn(
       "responsibleHours",
       "Время факт ответственного",
@@ -1098,11 +1173,22 @@ const ANALIZ_BILLING_DEF = defineReport({
     ),
   ],
   totals: ["actualHours", "executorHours", "responsibleHours", "clientHours"],
+  defaultSort: [
+    { columnId: "date", direction: "asc" },
+    { columnId: "task", direction: "asc" },
+  ],
   capabilities: capabilities({ pivot: true }),
-  ...deferred(
-    "Four DCS variants re-group the same fact set and ВремяФакт is derived by the task time aggregate; the per-participation fact model is not yet exposed by the task port.",
-    ["task read model: per-participation fact minutes", "variant matrix execution"],
-  ),
+  ...ported("billing-task-analysis", [
+    "The default DCS variant groups by Дата and renders the task detail selection inside the group; the definition groups by every displayed dimension so task identity survives aggregation and the period-part columns stay populated. The week/month/quarter/year variants are reachable through request.groupBy on weekStart/month/quarter/year.",
+    "The dump filters Задача.Статус = Enum.СтатусыЗадач.Сделано and a billing-date window; the evaluator applies both, deriving the fact split from the canonical per-participation rows.",
+    "Дата приемки is selected by the DCS but the task read model exposes no acceptance timestamp, so it is a typed deferred column instead of a guessed date.",
+  ], [
+    {
+      columnId: "acceptanceDate",
+      reason:
+        "The DCS selects Задача.ДатаПриемки, but the task reporting read model exposes only billingDate/createdAt; the acceptance timestamp is not modelled, so the column stays null instead of being inferred.",
+    },
+  ]),
 });
 
 const ANALIZ_FACT_DEF = defineReport({
@@ -1149,8 +1235,11 @@ const ANALIZ_FACT_DEF = defineReport({
   totals: ["actualHours", "executorHours", "responsibleHours", "clientHours"],
   capabilities: capabilities({ pivot: true }),
   ...deferred(
-    "The five DCS variants build day/week/month/year period groupings over the per-participation fact set; the fact model and the period-grouping variants are not yet exposed.",
-    ["task read model: per-participation fact minutes", "period grouping variants"],
+    "The DCS joins the production calendar on Задача.ДатаПриемки, filters and groups by that acceptance date and exposes five day/week/month/quarter/year variants; the task read model exposes billingDate/createdAt but no acceptance timestamp, so the date dimension and variant matrix cannot be reproduced.",
+    [
+      "task read model: acceptance timestamp (ДатаПриемки)",
+      "period variant matrix execution",
+    ],
   ),
 });
 
@@ -1165,6 +1254,8 @@ const ANALITIKA_TRUDOZATRAT_DEF = defineReport({
     periodParameter("periodStart", "Начало периода", "НачалоПериода"),
     periodParameter("periodEnd", "Конец периода", "КонецПериода"),
     filterParameter("reportPeriod", "Период отчета", "ПериодОтчета", "period", true),
+    filterParameter("client", "Клиент", "Клиент", "filter", false),
+    filterParameter("employee", "Сотрудник", "Сотрудник", "filter", false),
   ],
   groupings: ["employee", "task", "description"],
   columns: [
@@ -1195,11 +1286,16 @@ const ANALITIKA_TRUDOZATRAT_DEF = defineReport({
     ),
   ],
   totals: ["clientHours", "executorHours", "responsibleHours", "totalHours"],
+  defaultSort: [
+    { columnId: "employee", direction: "asc" },
+    { columnId: "task", direction: "asc" },
+  ],
   capabilities: capabilities({ pivot: true }),
-  ...deferred(
-    "The schema derives ИтогоТрудозатраты with a DCS calculated expression over two participation resources and totals it with both Sum and Average; the two-resource per-participation fact model is not yet exposed.",
-    ["task read model: two-resource participation hours", "DCS calculated-field expressions"],
-  ),
+  ...ported("labor-cost-analytics", [
+    "The DCS reads РегистрСведений.Работы by author and repeats the task's two role aggregates on both the responsible and the executor row; the evaluator reproduces that shape from participation minutes grouped by employee.",
+    "ВремяДляКлиента comes from ЗадачиДляОплаты.КлиентскоеВремя (the platform projection of the task's client time) and is repeated on each role row exactly as the DCS does; the report total therefore sums the repeated values.",
+    "The DCS filters by Задача.ДатаОбращения; the reporting task window uses billingDate (COALESCE billing_at/created_at), the same convention as the other ported task reports.",
+  ]),
 });
 
 const DVIGENIA_DEF = defineReport({
@@ -1495,8 +1591,11 @@ const ZARABOTOK_DEF = defineReport({
   totals: ["earned"],
   capabilities: capabilities({ pivot: true }),
   ...deferred(
-    "The schema aggregates the payslip resources (Сумма, СуммаБонусная, СуммаФиксированная and vacation lines) per employee and period with a DCS period grouping; the payroll read model does not yet expose the per-employee period aggregate.",
-    ["payroll read model: per-employee period aggregate", "period grouping variants"],
+    "The four UNION branches value executor, responsible, author and curator time with different rules (responsible adds client time / 2, author is a fixed 5 minutes, curator uses the trainee rate) and group by month/client/system/task type/project; the payroll projection exposes employee/time/rate/earned but none of those dimensions or branch rules.",
+    [
+      "payroll read model: client/system/task-type/project dimensions",
+      "rate read model: author/responsible/curator branch rules",
+    ],
   ),
 });
 
@@ -1748,8 +1847,12 @@ const OTRABOTANNYE_DEF = defineReport({
   totals: ["spentHours"],
   capabilities: capabilities({ pivot: true }),
   ...deferred(
-    "The schema groups by Автор and derives ВремяПотраченное through the task time aggregate with a Период/ИзмерениеВремени variant switch; the per-author time projection is not yet exposed.",
-    ["task read model: per-author spent time", "time-measure variant"],
+    "The DCS reads Документ.ОтчетОРаботе.Задачи (the daily work-report document) and the task plan/fact slice, then derives ВремяПотраченное with a minutes/hours measurement switch; the work-report document projection is not modelled by the reporting ports.",
+    [
+      "work-report document projection (ОтчетОРаботе)",
+      "task plan/fact slice (Задачи.СрезПоследних)",
+      "time-measure variant",
+    ],
   ),
 });
 
@@ -2588,6 +2691,8 @@ const FINANSOVYI_DEF = defineReport({
  * The registry, in the exact order of the dump enumeration. Reports with an
  * exact, verified formula are ported; every other report is a typed
  * structured-deferral definition carrying its evidence and blocked-by reasons.
+ * Coverage after M-076: 12 ported with golden fixtures + 33 structured
+ * deferrals = 45, proven by assertReportCoverage.
  */
 export const REPORT_REGISTRY: readonly ReportDefinition[] = Object.freeze([
   RFC_DEF,
@@ -4773,6 +4878,401 @@ const projectReportEvaluator: ReportEvaluator = async (context) => {
   });
 };
 
+// ---------------------------------------------------------------------------
+// Business-date period parts (the DCS production-calendar week/month/quarter fields)
+// ---------------------------------------------------------------------------
+
+function shiftBusinessDate(date: string, days: number): string {
+  const [yearText = "", monthText = "", dayText = ""] = date.split("-");
+  const next = new Date(
+    Date.UTC(Number(yearText), Number(monthText) - 1, Number(dayText) + days),
+  );
+  return `${String(next.getUTCFullYear()).padStart(4, "0")}-${String(
+    next.getUTCMonth() + 1,
+  ).padStart(2, "0")}-${String(next.getUTCDate()).padStart(2, "0")}`;
+}
+
+/** Monday of the ISO week containing the business date (1C's Неделя period start). */
+function isoWeekStartOf(date: string): string {
+  const [yearText = "", monthText = "", dayText = ""] = date.split("-");
+  const weekday = new Date(
+    Date.UTC(Number(yearText), Number(monthText) - 1, Number(dayText)),
+  ).getUTCDay();
+  return shiftBusinessDate(date, -((weekday + 6) % 7));
+}
+
+/** ISO week number of the business date (1C's НЕДЕЛЯ(...) projection). */
+function isoWeekNumberOf(date: string): number {
+  const weekStart = isoWeekStartOf(date);
+  const thursday = shiftBusinessDate(weekStart, 3);
+  const [yearText = "", monthText = "", dayText = ""] = thursday.split("-");
+  const dayOfYear =
+    Math.floor(
+      (Date.UTC(Number(yearText), Number(monthText) - 1, Number(dayText)) -
+        Date.UTC(Number(yearText), 0, 1)) /
+        86_400_000,
+    ) + 1;
+  return Math.floor((dayOfYear - 1) / 7) + 1;
+}
+
+interface BusinessPeriodParts {
+  readonly year: string;
+  readonly month: string;
+  readonly quarter: string;
+  readonly weekStart: string;
+  readonly weekEnd: string;
+  readonly weekNumber: string;
+}
+
+function businessPeriodPartsOf(date: string): BusinessPeriodParts {
+  const [yearText = "", monthText = ""] = date.split("-");
+  const weekStart = isoWeekStartOf(date);
+  return Object.freeze({
+    year: String(Number(yearText)),
+    month: String(Number(monthText)),
+    quarter: String(Math.floor((Number(monthText) - 1) / 3) + 1),
+    weekStart,
+    weekEnd: shiftBusinessDate(weekStart, 6),
+    weekNumber: String(isoWeekNumberOf(date)),
+  });
+}
+
+function employeeLabel(
+  names: ReadonlyMap<string, string>,
+  employeeId: string | null,
+): string | null {
+  if (employeeId === null) {
+    return null;
+  }
+  const name = names.get(employeeId);
+  return name !== undefined && name.length > 0 ? name : employeeId;
+}
+
+const BILLING_ANALYSIS_DONE_STATUS = "Сделано";
+
+// START_CONTRACT: billingTaskAnalysisEvaluator
+// INPUTS: Task rows, canonical per-participation minutes, client-work minutes and the resolved period.
+// OUTPUTS: One detail row per completed task with business-date period parts and exact hour measures.
+// ERRORS: REPORTINGANALYTICS_INVALID_INPUT for malformed task/participation/client-work rows.
+// END_CONTRACT: billingTaskAnalysisEvaluator
+const billingTaskAnalysisEvaluator: ReportEvaluator = async (context) => {
+  const builder = createBuilder();
+  const windowQuery = {
+    tenantId: context.tenantId,
+    from: context.period.from,
+    toExclusive: context.period.toExclusive,
+  };
+  const [taskRaw, participationRaw, clientWorkRaw, employeeRaw] =
+    await Promise.all([
+      context.ports.tasks.listTasks(windowQuery),
+      context.ports.billing.listParticipationRows(windowQuery),
+      context.ports.billing.listClientWorkRows(windowQuery),
+      context.ports.workforce.listEmployees({ tenantId: context.tenantId }),
+    ]);
+  const tasks = requireRowList<ReportTaskRow>(taskRaw, "tasks.listTasks");
+  const participation = requireRowList<ReportParticipationRow>(
+    participationRaw,
+    "billing.listParticipationRows",
+  );
+  const clientWork = requireRowList<ReportClientWorkRow>(
+    clientWorkRaw,
+    "billing.listClientWorkRows",
+  );
+  const employees = requireRowList<ReportEmployeeRow>(
+    employeeRaw,
+    "workforce.listEmployees",
+  );
+  const employeeNames = new Map<string, string>();
+  for (const employee of employees) {
+    if (employee.tenantId === context.tenantId) {
+      employeeNames.set(employee.employeeId, employee.name);
+    }
+  }
+  const responsibleMinutes = new Map<string, bigint>();
+  const executorMinutes = new Map<string, bigint>();
+  for (const row of participation) {
+    const record = requireRecord(row, "participationRow");
+    if (record["tenantId"] !== context.tenantId) {
+      continue;
+    }
+    const billingDate = requireTimestamp(
+      record["billingDate"],
+      "participationRow.billingDate",
+    );
+    if (!windowContains(billingDate, context.period)) {
+      continue;
+    }
+    const taskId = requireText(record["taskId"], "participationRow.taskId");
+    const minutes = requireMinutesValue(
+      record["minutes"],
+      "participationRow.minutes",
+    );
+    const participationType = record["participationType"];
+    if (participationType === "Ответственный") {
+      responsibleMinutes.set(
+        taskId,
+        (responsibleMinutes.get(taskId) ?? 0n) + minutes,
+      );
+    } else if (participationType === "Исполнитель") {
+      executorMinutes.set(taskId, (executorMinutes.get(taskId) ?? 0n) + minutes);
+    } else {
+      bump(builder, "unmappedParticipationRows");
+    }
+  }
+  const clientMinutesByTask = new Map<string, bigint>();
+  for (const row of clientWork) {
+    const record = requireRecord(row, "clientWorkRow");
+    if (record["tenantId"] !== context.tenantId) {
+      continue;
+    }
+    const billingDate = requireTimestamp(
+      record["billingDate"],
+      "clientWorkRow.billingDate",
+    );
+    if (!windowContains(billingDate, context.period)) {
+      continue;
+    }
+    const taskId = requireText(record["taskId"], "clientWorkRow.taskId");
+    const minutes = requireMinutesValue(
+      record["clientMinutes"],
+      "clientWorkRow.clientMinutes",
+    );
+    clientMinutesByTask.set(
+      taskId,
+      (clientMinutesByTask.get(taskId) ?? 0n) + minutes,
+    );
+  }
+  for (const task of tasks) {
+    if (task.tenantId !== context.tenantId) {
+      continue;
+    }
+    if (task.status !== BILLING_ANALYSIS_DONE_STATUS) {
+      continue;
+    }
+    if (task.billingDate === null) {
+      continue;
+    }
+    const billingDate = requireTimestamp(task.billingDate, "task.billingDate");
+    if (!windowContains(billingDate, context.period)) {
+      continue;
+    }
+    if (!matchesIdFilter(context.filters.clientIds, task.clientId)) {
+      continue;
+    }
+    if (!matchesIdFilter(context.filters.projectIds, task.projectId)) {
+      continue;
+    }
+    if (
+      context.filters.employeeIds !== undefined &&
+      context.filters.employeeIds.length > 0 &&
+      !matchesIdFilter(context.filters.employeeIds, task.responsibleId) &&
+      !matchesIdFilter(context.filters.employeeIds, task.executorId)
+    ) {
+      continue;
+    }
+    const date = businessDateOf(billingDate, context.formatter);
+    const parts = businessPeriodPartsOf(date);
+    const responsible = responsibleMinutes.get(task.taskId) ?? 0n;
+    const executor = executorMinutes.get(task.taskId) ?? 0n;
+    const clientMinutes = clientMinutesByTask.get(task.taskId) ?? 0n;
+    pushRow(
+      builder,
+      {
+        year: parts.year,
+        month: parts.month,
+        quarter: parts.quarter,
+        weekStart: parts.weekStart,
+        weekEnd: parts.weekEnd,
+        weekNumber: parts.weekNumber,
+        date,
+        task: task.taskId,
+        responsible: employeeLabel(employeeNames, task.responsibleId),
+        acceptanceDate: null,
+        executor: employeeLabel(employeeNames, task.executorId),
+        subproject: task.subProjectId,
+        client: displayOrId(task.clientName, task.clientId),
+        project: task.projectName,
+      },
+      {
+        actualHours: minutesToHours(responsible + executor),
+        executorHours: minutesToHours(executor),
+        responsibleHours: minutesToHours(responsible),
+        clientHours: minutesToHours(clientMinutes),
+      },
+    );
+    bump(builder, "taskCount");
+  }
+  bump(builder, "detailRowCount", builder.rows.length);
+  return Object.freeze({
+    rows: Object.freeze(builder.rows),
+    integrity: Object.freeze({ ...builder.integrity }),
+  });
+};
+
+// START_CONTRACT: laborCostAnalyticsEvaluator
+// INPUTS: Task rows, per-employee participation minutes and client-work minutes for the period.
+// OUTPUTS: Responsible/executor role rows per task with exact hours, mirroring the DCS role-row shape.
+// ERRORS: REPORTINGANALYTICS_INVALID_INPUT for malformed task/participation/client-work rows.
+// END_CONTRACT: laborCostAnalyticsEvaluator
+const laborCostAnalyticsEvaluator: ReportEvaluator = async (context) => {
+  const builder = createBuilder();
+  const windowQuery = {
+    tenantId: context.tenantId,
+    from: context.period.from,
+    toExclusive: context.period.toExclusive,
+  };
+  const [taskRaw, participationRaw, clientWorkRaw, employeeRaw] =
+    await Promise.all([
+      context.ports.tasks.listTasks(windowQuery),
+      context.ports.billing.listParticipationRows(windowQuery),
+      context.ports.billing.listClientWorkRows(windowQuery),
+      context.ports.workforce.listEmployees({ tenantId: context.tenantId }),
+    ]);
+  const tasks = requireRowList<ReportTaskRow>(taskRaw, "tasks.listTasks");
+  const participation = requireRowList<ReportParticipationRow>(
+    participationRaw,
+    "billing.listParticipationRows",
+  );
+  const clientWork = requireRowList<ReportClientWorkRow>(
+    clientWorkRaw,
+    "billing.listClientWorkRows",
+  );
+  const employees = requireRowList<ReportEmployeeRow>(
+    employeeRaw,
+    "workforce.listEmployees",
+  );
+  const employeeNames = new Map<string, string>();
+  for (const employee of employees) {
+    if (employee.tenantId === context.tenantId) {
+      employeeNames.set(employee.employeeId, employee.name);
+    }
+  }
+  const minutesByTaskEmployee = new Map<string, Map<string, bigint>>();
+  for (const row of participation) {
+    const record = requireRecord(row, "participationRow");
+    if (record["tenantId"] !== context.tenantId) {
+      continue;
+    }
+    const billingDate = requireTimestamp(
+      record["billingDate"],
+      "participationRow.billingDate",
+    );
+    if (!windowContains(billingDate, context.period)) {
+      continue;
+    }
+    const taskId = requireText(record["taskId"], "participationRow.taskId");
+    const employeeId = requireText(
+      record["employeeId"],
+      "participationRow.employeeId",
+    );
+    const minutes = requireMinutesValue(
+      record["minutes"],
+      "participationRow.minutes",
+    );
+    let byEmployee = minutesByTaskEmployee.get(taskId);
+    if (byEmployee === undefined) {
+      byEmployee = new Map<string, bigint>();
+      minutesByTaskEmployee.set(taskId, byEmployee);
+    }
+    byEmployee.set(employeeId, (byEmployee.get(employeeId) ?? 0n) + minutes);
+  }
+  const clientMinutesByTask = new Map<string, bigint>();
+  for (const row of clientWork) {
+    const record = requireRecord(row, "clientWorkRow");
+    if (record["tenantId"] !== context.tenantId) {
+      continue;
+    }
+    const billingDate = requireTimestamp(
+      record["billingDate"],
+      "clientWorkRow.billingDate",
+    );
+    if (!windowContains(billingDate, context.period)) {
+      continue;
+    }
+    const taskId = requireText(record["taskId"], "clientWorkRow.taskId");
+    const minutes = requireMinutesValue(
+      record["clientMinutes"],
+      "clientWorkRow.clientMinutes",
+    );
+    clientMinutesByTask.set(
+      taskId,
+      (clientMinutesByTask.get(taskId) ?? 0n) + minutes,
+    );
+  }
+  for (const task of tasks) {
+    if (task.tenantId !== context.tenantId) {
+      continue;
+    }
+    if (task.billingDate === null) {
+      continue;
+    }
+    const billingDate = requireTimestamp(task.billingDate, "task.billingDate");
+    if (!windowContains(billingDate, context.period)) {
+      continue;
+    }
+    if (!matchesIdFilter(context.filters.clientIds, task.clientId)) {
+      continue;
+    }
+    if (!matchesIdFilter(context.filters.projectIds, task.projectId)) {
+      continue;
+    }
+    const roleIds = new Set<string>();
+    if (task.responsibleId !== null) {
+      roleIds.add(task.responsibleId);
+    }
+    if (task.executorId !== null) {
+      roleIds.add(task.executorId);
+    }
+    if (roleIds.size === 0) {
+      bump(builder, "tasksWithoutRole");
+      continue;
+    }
+    const byEmployee =
+      minutesByTaskEmployee.get(task.taskId) ?? new Map<string, bigint>();
+    const responsibleMinutes =
+      task.responsibleId === null
+        ? 0n
+        : byEmployee.get(task.responsibleId) ?? 0n;
+    const executorMinutes =
+      task.executorId === null ? 0n : byEmployee.get(task.executorId) ?? 0n;
+    const clientHours = minutesToHours(
+      clientMinutesByTask.get(task.taskId) ?? 0n,
+    );
+    const responsibleHours = minutesToHours(responsibleMinutes);
+    const executorHours = minutesToHours(executorMinutes);
+    const totalHours = minutesToHours(responsibleMinutes + executorMinutes);
+    for (const employeeId of [...roleIds].sort(compareText)) {
+      if (!matchesIdFilter(context.filters.employeeIds, employeeId)) {
+        continue;
+      }
+      const ownMinutes = byEmployee.get(employeeId) ?? 0n;
+      if (ownMinutes === 0n) {
+        bump(builder, "roleRowsWithoutEmployeeWork");
+      }
+      pushRow(
+        builder,
+        {
+          employee: employeeLabel(employeeNames, employeeId),
+          task: task.taskId,
+          description: task.taskName,
+        },
+        {
+          clientHours,
+          executorHours,
+          responsibleHours,
+          totalHours,
+        },
+      );
+    }
+    bump(builder, "taskCount");
+  }
+  bump(builder, "detailRowCount", builder.rows.length);
+  return Object.freeze({
+    rows: Object.freeze(builder.rows),
+    integrity: Object.freeze({ ...builder.integrity }),
+  });
+};
+
 /** Evaluator id -> implementation. Only reports marked "ported" appear here. */
 export const REPORT_EVALUATORS: Readonly<Record<string, ReportEvaluator>> =
   Object.freeze({
@@ -4786,6 +5286,8 @@ export const REPORT_EVALUATORS: Readonly<Record<string, ReportEvaluator>> =
     "inactive-rfcs": inactiveRfcsEvaluator,
     "systems-register": systemsRegisterEvaluator,
     "project-report": projectReportEvaluator,
+    "billing-task-analysis": billingTaskAnalysisEvaluator,
+    "labor-cost-analytics": laborCostAnalyticsEvaluator,
   });
 
 function requireTimesheetStatus(
@@ -4826,6 +5328,19 @@ export interface ReportRegistryStats {
   readonly withPivot: number;
   readonly withCsv: number;
   readonly withOwnEmployeeScope: number;
+  /** Ported reports that carry a golden fixture (must equal `ported`). */
+  readonly withFixture: number;
+}
+
+/** One registry entry as seen by the coverage proof, including its fixture and reason. */
+export interface ReportCoverageEntry {
+  readonly reportId: string;
+  readonly sourceName: string;
+  readonly state: "ported" | "structured-deferral";
+  readonly evaluator: string | null;
+  readonly fixtureId: string | null;
+  readonly reason: string | null;
+  readonly blockedBy: readonly string[];
 }
 
 export interface ReportCoverageReport {
@@ -4841,6 +5356,14 @@ export interface ReportCoverageReport {
   readonly duplicateSources: readonly string[];
   readonly orderMismatch: boolean;
   readonly unknownEvaluators: readonly string[];
+  /** Every registry entry, in dump order, with its state, fixture and reason. */
+  readonly entries: readonly ReportCoverageEntry[];
+  /** Ported reports without a golden fixture; must be empty. */
+  readonly missingFixtures: readonly string[];
+  /** Fixtures that do not belong to a ported report; must be empty. */
+  readonly orphanFixtures: readonly string[];
+  /** Entries whose state cannot be explained (missing evaluator, reason or blockedBy). */
+  readonly unexplained: readonly string[];
 }
 
 export interface ReportCatalog {
@@ -5008,20 +5531,76 @@ function createReportCatalog(logger: DatabaseLogger): ReportCatalog {
       }
       seenSources.add(name);
     }
+    const fixtureIds = new Set(
+      REPORT_GOLDEN_FIXTURES.map((fixture) => fixture.reportId),
+    );
     const unknownEvaluators: string[] = [];
+    const unexplained: string[] = [];
+    const coverageEntries: ReportCoverageEntry[] = [];
     for (const definition of REPORT_REGISTRY) {
-      if (definition.availability.state !== "ported") {
+      if (definition.availability.state === "ported") {
+        const evaluator = definition.availability.evaluator;
+        if (REPORT_EVALUATORS[evaluator] === undefined) {
+          unknownEvaluators.push(definition.id);
+          unexplained.push(definition.id);
+        }
+        coverageEntries.push(
+          Object.freeze({
+            reportId: definition.id,
+            sourceName: definition.sourceName,
+            state: "ported" as const,
+            evaluator,
+            fixtureId: fixtureIds.has(definition.id) ? definition.id : null,
+            reason: null,
+            blockedBy: Object.freeze([] as string[]),
+          }),
+        );
         continue;
       }
-      if (REPORT_EVALUATORS[definition.availability.evaluator] === undefined) {
-        unknownEvaluators.push(definition.id);
+      const reason = definition.availability.reason;
+      const blockedBy = definition.availability.blockedBy;
+      if (reason.trim().length === 0 || blockedBy.length === 0) {
+        unexplained.push(definition.id);
       }
+      coverageEntries.push(
+        Object.freeze({
+          reportId: definition.id,
+          sourceName: definition.sourceName,
+          state: "structured-deferral" as const,
+          evaluator: null,
+          fixtureId: null,
+          reason,
+          blockedBy,
+        }),
+      );
     }
-    const orderMismatch =
-      registryNames.join("\u0000") !== dumpNames.join("\u0000");
+    if (coverageEntries.length !== REPORT_REGISTRY.length) {
+      unexplained.push("registry-entry-count");
+    }
     const ported = REPORT_REGISTRY.filter(
       (definition) => definition.availability.state === "ported",
     ).length;
+    const deferral = REPORT_REGISTRY.length - ported;
+    if (ported + deferral !== REPORT_REGISTRY.length) {
+      unexplained.push("ported-deferral-sum");
+    }
+    const missingFixtures = REPORT_REGISTRY.filter(
+      (definition) =>
+        definition.availability.state === "ported" &&
+        !fixtureIds.has(definition.id),
+    ).map((definition) => definition.id);
+    const orphanFixtures = [...fixtureIds]
+      .filter(
+        (fixtureId) =>
+          !REPORT_REGISTRY.some(
+            (definition) =>
+              definition.id === fixtureId &&
+              definition.availability.state === "ported",
+          ),
+      )
+      .sort(compareText);
+    const orderMismatch =
+      registryNames.join("\u0000") !== dumpNames.join("\u0000");
     const report: ReportCoverageReport = Object.freeze({
       ok:
         missing.length === 0 &&
@@ -5030,10 +5609,13 @@ function createReportCatalog(logger: DatabaseLogger): ReportCatalog {
         duplicateIds.length === 0 &&
         duplicateSources.length === 0 &&
         unknownEvaluators.length === 0 &&
+        missingFixtures.length === 0 &&
+        orphanFixtures.length === 0 &&
+        unexplained.length === 0 &&
         !orderMismatch,
       total: REPORT_REGISTRY.length,
       ported,
-      deferral: REPORT_REGISTRY.length - ported,
+      deferral,
       dumpEntryCount: entries.length,
       missing: Object.freeze(missing),
       unknown: Object.freeze(unknown),
@@ -5042,6 +5624,10 @@ function createReportCatalog(logger: DatabaseLogger): ReportCatalog {
       duplicateSources: Object.freeze(duplicateSources),
       orderMismatch,
       unknownEvaluators: Object.freeze(unknownEvaluators),
+      entries: Object.freeze(coverageEntries),
+      missingFixtures: Object.freeze(missingFixtures),
+      orphanFixtures: Object.freeze(orphanFixtures),
+      unexplained: Object.freeze(unexplained),
     });
     logger.info(REPORTING_LOG_MARKERS.validateCoverage);
     return report;
@@ -5051,6 +5637,9 @@ function createReportCatalog(logger: DatabaseLogger): ReportCatalog {
     const ported = REPORT_REGISTRY.filter(
       (definition) => definition.availability.state === "ported",
     ).length;
+    const fixtureIds = new Set(
+      REPORT_GOLDEN_FIXTURES.map((fixture) => fixture.reportId),
+    );
     return Object.freeze({
       total: REPORT_REGISTRY.length,
       ported,
@@ -5062,6 +5651,11 @@ function createReportCatalog(logger: DatabaseLogger): ReportCatalog {
       withCsv: REPORT_REGISTRY.filter((d) => d.capabilities.csv).length,
       withOwnEmployeeScope: REPORT_REGISTRY.filter(
         (d) => d.rolePolicy.ownEmployeeScope,
+      ).length,
+      withFixture: REPORT_REGISTRY.filter(
+        (d) =>
+          d.availability.state === "ported" &&
+          fixtureIds.has(d.id),
       ).length,
     });
   };
@@ -6780,6 +7374,267 @@ export const REPORT_GOLDEN_FIXTURES: readonly ReportGoldenFixture[] =
         ]),
       }),
     }),
+    Object.freeze({
+      reportId: "billing-task-analysis",
+      provenance: `${HAND_COMPUTED} T1 120 min responsible + 180 min executor = 5.00 h, client 240 min = 4.00 h; T2 60 + 30 = 1.50 h, client 90 min = 1.50 h; T3 is excluded because its status is not Сделано. Totals 3.00 responsible / 3.50 executor / 6.50 actual / 5.50 client.`,
+      sourcePath: dcsPath("АнализЗадачПоБилингу"),
+      period: Object.freeze({ from: "2024-03-01", to: "2024-03-31" }),
+      seed: Object.freeze({
+        tasks: Object.freeze([
+          analysisTaskRow({
+            taskId: "T1",
+            taskName: "Задача 1",
+            status: "Сделано",
+            billingDate: utc("2024-03-05T09:00:00.000Z"),
+            responsibleId: "E1",
+            executorId: "E2",
+            subProjectId: "S1",
+          }),
+          analysisTaskRow({
+            taskId: "T2",
+            taskName: "Задача 2",
+            status: "Сделано",
+            billingDate: utc("2024-03-12T09:00:00.000Z"),
+            responsibleId: "E1",
+            executorId: "E2",
+          }),
+          analysisTaskRow({
+            taskId: "T3",
+            taskName: "Задача 3",
+            status: "ВРаботе",
+            billingDate: utc("2024-03-20T09:00:00.000Z"),
+            responsibleId: "E1",
+            executorId: "E2",
+          }),
+        ]),
+        participation: Object.freeze([
+          analysisParticipationRow({
+            taskId: "T1",
+            employeeId: "E1",
+            participationType: "Ответственный",
+            minutes: 120n,
+            billingDate: utc("2024-03-05T09:00:00.000Z"),
+          }),
+          analysisParticipationRow({
+            taskId: "T1",
+            employeeId: "E2",
+            participationType: "Исполнитель",
+            minutes: 180n,
+            billingDate: utc("2024-03-05T09:00:00.000Z"),
+          }),
+          analysisParticipationRow({
+            taskId: "T2",
+            employeeId: "E1",
+            participationType: "Ответственный",
+            minutes: 60n,
+            billingDate: utc("2024-03-12T09:00:00.000Z"),
+          }),
+          analysisParticipationRow({
+            taskId: "T2",
+            employeeId: "E2",
+            participationType: "Исполнитель",
+            minutes: 30n,
+            billingDate: utc("2024-03-12T09:00:00.000Z"),
+          }),
+          analysisParticipationRow({
+            taskId: "T3",
+            employeeId: "E1",
+            participationType: "Ответственный",
+            minutes: 600n,
+            billingDate: utc("2024-03-20T09:00:00.000Z"),
+            taskStatus: "ВРаботе",
+          }),
+        ]),
+        clientWork: Object.freeze([
+          analysisClientWorkRow({
+            taskId: "T1",
+            clientMinutes: 240n,
+            billingDate: utc("2024-03-05T09:00:00.000Z"),
+          }),
+          analysisClientWorkRow({
+            taskId: "T2",
+            clientMinutes: 90n,
+            billingDate: utc("2024-03-12T09:00:00.000Z"),
+          }),
+        ]),
+        employees: Object.freeze([
+          analysisEmployeeRow("E1", "Сотрудник 1"),
+          analysisEmployeeRow("E2", "Сотрудник 2"),
+        ]),
+      }),
+      expected: Object.freeze({
+        status: "ok",
+        rowCount: 2,
+        totals: Object.freeze({
+          actualHours: "6.50",
+          executorHours: "3.50",
+          responsibleHours: "3.00",
+          clientHours: "5.50",
+        }),
+        integrity: Object.freeze({ taskCount: 2, detailRowCount: 2 }),
+        rows: Object.freeze([
+          Object.freeze({
+            year: "2024",
+            month: "3",
+            quarter: "1",
+            weekStart: "2024-03-04",
+            weekEnd: "2024-03-10",
+            weekNumber: "10",
+            date: "2024-03-05",
+            task: "T1",
+            actualHours: "5.00",
+            responsible: "Сотрудник 1",
+            acceptanceDate: null,
+            executorHours: "3.00",
+            executor: "Сотрудник 2",
+            subproject: "S1",
+            client: "Клиент А",
+            project: "Проект 1",
+            responsibleHours: "2.00",
+            clientHours: "4.00",
+          }),
+          Object.freeze({
+            year: "2024",
+            month: "3",
+            quarter: "1",
+            weekStart: "2024-03-11",
+            weekEnd: "2024-03-17",
+            weekNumber: "11",
+            date: "2024-03-12",
+            task: "T2",
+            actualHours: "1.50",
+            responsible: "Сотрудник 1",
+            acceptanceDate: null,
+            executorHours: "0.50",
+            executor: "Сотрудник 2",
+            subproject: null,
+            client: "Клиент А",
+            project: "Проект 1",
+            responsibleHours: "1.00",
+            clientHours: "1.50",
+          }),
+        ]),
+      }),
+    }),
+    Object.freeze({
+      reportId: "labor-cost-analytics",
+      provenance: `${HAND_COMPUTED} T1: responsible E1 worked 120 min = 2.00 h, executor E2 worked 180 min = 3.00 h, total 5.00 h, client 240 min = 4.00 h; the DCS repeats those two role aggregates on both the responsible and the executor row. T2: E3 worked 60 min = 1.00 h as executor, E1 did no work, total 1.00 h, client 60 min = 1.00 h, again repeated on both role rows. Row totals therefore repeat client time: 4.00 + 4.00 + 1.00 + 1.00 = 10.00; responsible 2.00 + 2.00 = 4.00; executor 3.00 + 3.00 + 1.00 + 1.00 = 8.00; total 5.00 + 5.00 + 1.00 + 1.00 = 12.00.`,
+      sourcePath: dcsPath("АналитикаТрудозатрат"),
+      period: Object.freeze({ from: "2024-03-01", to: "2024-03-31" }),
+      seed: Object.freeze({
+        tasks: Object.freeze([
+          analysisTaskRow({
+            taskId: "T1",
+            taskName: "Задача 1",
+            status: "Сделано",
+            billingDate: utc("2024-03-05T09:00:00.000Z"),
+            responsibleId: "E1",
+            executorId: "E2",
+          }),
+          analysisTaskRow({
+            taskId: "T2",
+            taskName: "Задача 2",
+            status: "Сделано",
+            billingDate: utc("2024-03-12T09:00:00.000Z"),
+            responsibleId: "E1",
+            executorId: "E3",
+          }),
+        ]),
+        participation: Object.freeze([
+          analysisParticipationRow({
+            taskId: "T1",
+            employeeId: "E1",
+            participationType: "Ответственный",
+            minutes: 120n,
+            billingDate: utc("2024-03-05T09:00:00.000Z"),
+          }),
+          analysisParticipationRow({
+            taskId: "T1",
+            employeeId: "E2",
+            participationType: "Исполнитель",
+            minutes: 180n,
+            billingDate: utc("2024-03-05T09:00:00.000Z"),
+          }),
+          analysisParticipationRow({
+            taskId: "T2",
+            employeeId: "E3",
+            participationType: "Исполнитель",
+            minutes: 60n,
+            billingDate: utc("2024-03-12T09:00:00.000Z"),
+          }),
+        ]),
+        clientWork: Object.freeze([
+          analysisClientWorkRow({
+            taskId: "T1",
+            clientMinutes: 240n,
+            billingDate: utc("2024-03-05T09:00:00.000Z"),
+          }),
+          analysisClientWorkRow({
+            taskId: "T2",
+            clientMinutes: 60n,
+            billingDate: utc("2024-03-12T09:00:00.000Z"),
+          }),
+        ]),
+        employees: Object.freeze([
+          analysisEmployeeRow("E1", "Сотрудник 1"),
+          analysisEmployeeRow("E2", "Сотрудник 2"),
+          analysisEmployeeRow("E3", "Сотрудник 3"),
+        ]),
+      }),
+      expected: Object.freeze({
+        status: "ok",
+        rowCount: 4,
+        totals: Object.freeze({
+          clientHours: "10.00",
+          executorHours: "8.00",
+          responsibleHours: "4.00",
+          totalHours: "12.00",
+        }),
+        integrity: Object.freeze({
+          taskCount: 2,
+          detailRowCount: 4,
+          roleRowsWithoutEmployeeWork: 1,
+        }),
+        rows: Object.freeze([
+          Object.freeze({
+            employee: "Сотрудник 1",
+            task: "T1",
+            description: "Задача 1",
+            clientHours: "4.00",
+            executorHours: "3.00",
+            responsibleHours: "2.00",
+            totalHours: "5.00",
+          }),
+          Object.freeze({
+            employee: "Сотрудник 1",
+            task: "T2",
+            description: "Задача 2",
+            clientHours: "1.00",
+            executorHours: "1.00",
+            responsibleHours: "0.00",
+            totalHours: "1.00",
+          }),
+          Object.freeze({
+            employee: "Сотрудник 2",
+            task: "T1",
+            description: "Задача 1",
+            clientHours: "4.00",
+            executorHours: "3.00",
+            responsibleHours: "2.00",
+            totalHours: "5.00",
+          }),
+          Object.freeze({
+            employee: "Сотрудник 3",
+            task: "T2",
+            description: "Задача 2",
+            clientHours: "1.00",
+            executorHours: "1.00",
+            responsibleHours: "0.00",
+            totalHours: "1.00",
+          }),
+        ]),
+      }),
+    }),
   ]);
 
 function taskRow(
@@ -6805,6 +7660,97 @@ function taskRow(
     billingDate: utc("2024-03-02T00:00:00.000Z"),
     createdAt: utc("2024-03-02T00:00:00.000Z"),
     timesheetIds: Object.freeze([]),
+  });
+}
+
+function analysisTaskRow(input: {
+  readonly taskId: string;
+  readonly taskName: string;
+  readonly status: string;
+  readonly billingDate: UtcTimestamp;
+  readonly responsibleId: string | null;
+  readonly executorId: string | null;
+  readonly clientId?: string | undefined;
+  readonly clientName?: string | undefined;
+  readonly projectId?: string | null | undefined;
+  readonly projectName?: string | null | undefined;
+  readonly subProjectId?: string | null | undefined;
+}): ReportTaskRow {
+  return Object.freeze({
+    tenantId: FIXTURE_TENANT,
+    taskId: input.taskId,
+    taskName: input.taskName,
+    clientId: input.clientId ?? "C1",
+    clientName: input.clientName ?? "Клиент А",
+    projectId: input.projectId ?? "P1",
+    projectName: input.projectName ?? "Проект 1",
+    rfcId: null,
+    subProjectId: input.subProjectId ?? null,
+    status: input.status,
+    deleted: false,
+    authorId: "E1",
+    responsibleId: input.responsibleId,
+    executorId: input.executorId,
+    billingDate: input.billingDate,
+    createdAt: input.billingDate,
+    timesheetIds: Object.freeze([]),
+  });
+}
+
+function analysisParticipationRow(input: {
+  readonly taskId: string;
+  readonly employeeId: string;
+  readonly participationType: ReportParticipationType;
+  readonly minutes: bigint;
+  readonly billingDate: UtcTimestamp;
+  readonly taskStatus?: string | null | undefined;
+  readonly payslipId?: string | null | undefined;
+  readonly payslipStatus?: string | null | undefined;
+}): ReportParticipationRow {
+  return Object.freeze({
+    tenantId: FIXTURE_TENANT,
+    billingDate: input.billingDate,
+    taskId: input.taskId,
+    taskStatus: input.taskStatus ?? "Сделано",
+    employeeId: input.employeeId,
+    participationType: input.participationType,
+    minutes: input.minutes,
+    payslipId: input.payslipId ?? null,
+    payslipStatus: input.payslipStatus ?? null,
+  });
+}
+
+function analysisClientWorkRow(input: {
+  readonly taskId: string;
+  readonly clientMinutes: bigint;
+  readonly billingDate: UtcTimestamp;
+  readonly clientId?: string | undefined;
+  readonly clientName?: string | undefined;
+  readonly projectId?: string | null | undefined;
+  readonly projectName?: string | null | undefined;
+}): ReportClientWorkRow {
+  return Object.freeze({
+    tenantId: FIXTURE_TENANT,
+    billingDate: input.billingDate,
+    taskId: input.taskId,
+    clientId: input.clientId ?? "C1",
+    clientName: input.clientName ?? "Клиент А",
+    projectId: input.projectId ?? "P1",
+    projectName: input.projectName ?? "Проект 1",
+    clientMinutes: input.clientMinutes,
+    billedClientMinutes: 0n,
+    hasTimesheet: false,
+    timesheetStatus: null,
+    paidAmount: ZERO,
+  });
+}
+
+function analysisEmployeeRow(employeeId: string, name: string): ReportEmployeeRow {
+  return Object.freeze({
+    tenantId: FIXTURE_TENANT,
+    employeeId,
+    name,
+    terminated: false,
   });
 }
 
@@ -6976,4 +7922,75 @@ export async function assertGoldenFixture(
       }
     }
   }
+}
+
+/**
+ * Coverage proof: every dump report is either ported with a golden fixture or an
+ * explicit structured deferral, with no unexplained entry. Returns the enriched
+ * coverage report when the invariant holds and throws a typed registry or
+ * fixture error when it does not.
+ */
+// START_CONTRACT: assertReportCoverage
+// INPUTS: The catalog under test and the golden fixtures registered for it.
+// OUTPUTS: The ReportCoverageReport whose ported + deferral sum equals the dump enumeration.
+// ERRORS: REPORTINGANALYTICS_REGISTRY_INCOMPLETE for registry drift or an unexplained entry;
+//         REPORTINGANALYTICS_FIXTURE_MISMATCH for a ported report without a fixture or an orphan fixture.
+// END_CONTRACT: assertReportCoverage
+export function assertReportCoverage(
+  catalog: ReportCatalog,
+  fixtures: readonly ReportGoldenFixture[] = REPORT_GOLDEN_FIXTURES,
+): ReportCoverageReport {
+  const coverage = catalog.checkCoverage();
+  const fixtureIds = new Set(fixtures.map((fixture) => fixture.reportId));
+  const fixtureMissing = coverage.entries
+    .filter(
+      (entry) => entry.state === "ported" && !fixtureIds.has(entry.reportId),
+    )
+    .map((entry) => entry.reportId);
+  const fixtureOrphans = [...fixtureIds]
+    .filter(
+      (fixtureId) =>
+        !coverage.entries.some(
+          (entry) => entry.reportId === fixtureId && entry.state === "ported",
+        ),
+    )
+    .sort(compareText);
+  if (fixtureMissing.length > 0 || fixtureOrphans.length > 0) {
+    throw new ReportingError(
+      "REPORTINGANALYTICS_FIXTURE_MISMATCH",
+      "fixture-mismatch",
+      "Every ported report must have a golden fixture and every fixture must target a ported report.",
+      {
+        field: "REPORT_GOLDEN_FIXTURES",
+        details: {
+          missing: fixtureMissing.join(","),
+          orphan: fixtureOrphans.join(","),
+        },
+      },
+    );
+  }
+  if (
+    !coverage.ok ||
+    coverage.ported + coverage.deferral !== coverage.total ||
+    coverage.total !== coverage.dumpEntryCount
+  ) {
+    throw new ReportingError(
+      "REPORTINGANALYTICS_REGISTRY_INCOMPLETE",
+      "registry-incomplete",
+      "The report registry is not fully explained by ported definitions and structured deferrals.",
+      {
+        field: "REPORT_REGISTRY",
+        details: {
+          total: coverage.total,
+          ported: coverage.ported,
+          deferral: coverage.deferral,
+          dumpEntryCount: coverage.dumpEntryCount,
+          unexplained: coverage.unexplained.join(","),
+          missingFixtures: coverage.missingFixtures.join(","),
+          unknownEvaluators: coverage.unknownEvaluators.join(","),
+        },
+      },
+    );
+  }
+  return coverage;
 }

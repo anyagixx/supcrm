@@ -1,0 +1,38 @@
+<M-073 NAME="FinanceReconciliation" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Expose the exact-decimal ledger reconciliation and render its explicit status in the finance workspace.</purpose>
+  <path>apps/api/src/domain-http/routes/insights.ts</path>
+  <source-path>apps/api/src/domain-http/routes/insights.ts</source-path>
+  <test-path>apps/api/src/domain-http/index.test.ts</test-path>
+  <depends>M-033,M-030,M-065,M-070</depends>
+  <verification-ref>V-M-073</verification-ref>
+
+  <annotations>
+    <symbol-registerReconcileRoute PURPOSE="Register POST /api/v1/finance/reconcile gated by payroll:read." />
+    <symbol-toReconciliationView PURPOSE="Map the M-033 reconciliation result into a stable, secret-free DTO." />
+  </annotations>
+
+  <contract>
+    <purpose>Expose the exact-decimal ledger reconciliation and render its explicit status in the finance workspace.</purpose>
+    <inputs>
+      <param name="actor" type="DomainHttpActor" description="Finance actor with payroll:read." />
+      <param name="period" type="FinancePeriod" description="Business-date period to reconcile." />
+    </inputs>
+    <outputs>
+      <param name="result" type="ReconciliationView" description="Income/expense view totals, ledger totals, exact difference and status." />
+    </outputs>
+    <errors>
+      <error code="FINANCERECONCILIATION_INVALID_INPUT" description="Malformed or missing period." />
+      <error code="FINANCERECONCILIATION_POLICY_VIOLATION" description="Missing payroll:read grant." />
+      <error code="FINANCERECONCILIATION_MISMATCH" description="View totals do not reconcile to posted ledger movements." />
+    </errors>
+    <invariants>
+      <invariant-1>Differences are exact decimal strings with zero tolerance; no float arithmetic.</invariant-1>
+      <invariant-2>A mismatch returns a typed diagnostic and never a partial success.</invariant-2>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-1>The finance UI replaces its derived status with this authoritative result.</note-1>
+  </notes>
+  <CrossLink to="UC-015" relation="implements" />
+</M-073>

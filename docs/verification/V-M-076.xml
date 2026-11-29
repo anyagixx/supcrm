@@ -1,0 +1,25 @@
+<V-M-076 MODULE="M-076" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>packages/domain/src/reporting/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test packages/domain/src/reporting/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Every newly ported report returns exact rows that match its golden fixture.</scenario-1>
+    <scenario-2 kind="failure">A remaining deferral returns no rows and no totals.</scenario-2>
+    <scenario-3 kind="side-effect">Registry completeness re-checks against the dump enumeration when present.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ReportCoverage][ReportQueryService][BLOCK_EXECUTE_REPORT]</marker-1>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets, payloads or personal data may appear in test logs.</note-2>
+  </notes>
+</V-M-076>

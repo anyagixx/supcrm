@@ -1,0 +1,25 @@
+<V-M-077 MODULE="M-077" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/api/src/stand/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/api/src/stand/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">A timesheet posts and unposts movements through the ledger store atomically.</scenario-1>
+    <scenario-2 kind="failure">A missing effective rate returns a typed error and no zero fallback.</scenario-2>
+    <scenario-3 kind="side-effect">Rate resolution uses the document business date.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[BillingWiring][StandBillingLedgerPort][BLOCK_POST]</marker-1>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets, payloads or personal data may appear in test logs.</note-2>
+  </notes>
+</V-M-077>

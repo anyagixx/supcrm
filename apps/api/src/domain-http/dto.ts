@@ -11,6 +11,11 @@
 // toEditorRecord -> editor load DTO with server policy, client redaction and an empty panel floor
 // toClientProjectRow/…/toClientLuvrRow -> client portal redacted projections
 // jsonSafe -> bigint/Decimal/timestamp-safe JSON conversion for passthrough domain DTOs
+// toReconciliationView -> exact-decimal M-073 reconciliation DTO with no float arithmetic
+// toReconciliationMismatch -> 409-carrying diagnostic details built from exact decimal strings
+// createDirectoryNameResolver -> request-scoped, memoized id -> display-name lookups over injected directory ports
+// withDirectoryNames/withReportDirectoryNames -> additive employee/client/project name projection, totals untouched
+// AdminAuditRead*/AdminAuditStoredRow/AdminAuditQueryPort -> payload-free M-072 audit read types and injected port
 // END_MODULE_MAP
 
 // START_CHANGE_SUMMARY
@@ -18,6 +23,12 @@
 // - Map domain views into workbench rows, editor records and client portal projections.
 // - Keep every payroll, rate, budget, internal-comment and secret field out of client projections.
 // - Convert bigint versions/minutes and exact Decimal values without losing precision or leaking objects.
+// - Add the M-073 reconciliation DTO: exact view/ledger totals, difference strings and zero tolerance.
+// - Carry a typed reconciliation mismatch as 409 diagnostic details with no extra amounts or secrets.
+// - M-074: resolve employee/client/project display names through optional injected directory ports; missing
+//   ports or unknown rows yield null, never an invented label, and numeric totals/ordering stay untouched.
+// - M-072: add the payload-free administration audit read DTO (id, occurredAt, actor id, action, outcome,
+//   target kind/id, reason presence) and the injected query port; no before/after, reason text, secret or hash.
 // END_CHANGE_SUMMARY
 
 import type { IdentityActor } from "@sup/domain/identity";
@@ -1407,9 +1418,520 @@ function editorValueToDomain(value: EditorFieldValue): unknown {
 }
 
 // ---------------------------------------------------------------------------
+// M-073 reconciliation DTO (exact decimal strings, no float arithmetic)
+// ---------------------------------------------------------------------------
+
+export interface ReconciliationStreamDto {
+  readonly stream: "income" | "expense";
+  readonly viewTotal: string;
+  readonly ledgerTotal: string;
+  readonly difference: string;
+}
+
+export interface ReconciliationPeriodDto {
+  readonly fromDate: string;
+  readonly toDate: string;
+  readonly from: string;
+  readonly toExclusive: string;
+  readonly businessTimeZone: string;
+}
+
+export interface ReconciliationViewDto {
+  readonly status: "ok" | "no-data";
+  readonly period: ReconciliationPeriodDto;
+  readonly generatedAt: string;
+  readonly income: ReconciliationStreamDto;
+  readonly expense: ReconciliationStreamDto;
+  readonly tolerance: string;
+  readonly reconciled: boolean;
+  readonly ledgerLineCount: number;
+}
+
+export interface ReconciliationMismatchDetailDto {
+  readonly path: string;
+  readonly message: string;
+}
+
+export interface ReconciliationMismatchDto {
+  readonly field: "income" | "expense";
+  readonly details: readonly ReconciliationMismatchDetailDto[];
+}
+
+function requireDtoRecord(value: unknown, field: string): Record<string, unknown> {
+  if (!isRecord(value)) throw new TypeError(`${field} must be an object.`);
+  return value;
+}
+
+function requireDtoText(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new TypeError(`${field} must be a non-empty string.`);
+  }
+  return value;
+}
+
+/** Exact Decimal -> canonical string; never parses or re-computes the value as a JS number. */
+function requireExactDecimal(value: unknown, field: string): string {
+  const exact = decimalString(value);
+  if (exact === null) throw new TypeError(`${field} must be an exact decimal value.`);
+  return exact;
+}
+
+function toReconciliationStream(
+  value: unknown,
+  expected: "income" | "expense",
+): ReconciliationStreamDto {
+  const record = requireDtoRecord(value, `${expected} stream`);
+  if (record["stream"] !== expected) {
+    throw new TypeError(`${expected}.stream must be "${expected}".`);
+  }
+  return Object.freeze({
+    stream: expected,
+    viewTotal: requireExactDecimal(record["viewTotal"], `${expected}.viewTotal`),
+    ledgerTotal: requireExactDecimal(record["ledgerTotal"], `${expected}.ledgerTotal`),
+    difference: requireExactDecimal(record["difference"], `${expected}.difference`),
+  });
+}
+
+function toReconciliationPeriod(value: unknown): ReconciliationPeriodDto {
+  const record = requireDtoRecord(value, "reconciliation.period");
+  return Object.freeze({
+    fromDate: requireDtoText(record["fromDate"], "period.fromDate"),
+    toDate: requireDtoText(record["toDate"], "period.toDate"),
+    from: requireDtoText(record["from"], "period.from"),
+    toExclusive: requireDtoText(record["toExclusive"], "period.toExclusive"),
+    businessTimeZone: requireDtoText(record["businessTimeZone"], "period.businessTimeZone"),
+  });
+}
+
+// START_CONTRACT: toReconciliationView
+// INPUTS: The M-033 ReconciliationView with exact Decimal totals and its resolved period window.
+// OUTPUTS: A stable DTO whose money fields are canonical exact decimal strings and tolerance is "0.00".
+// ERRORS: A malformed view raises a programming TypeError; no amount is ever fabricated or floated.
+// END_CONTRACT: toReconciliationView
+export function toReconciliationView(value: unknown): ReconciliationViewDto {
+  const record = requireDtoRecord(value, "reconciliation");
+  const status = record["status"];
+  if (status !== "ok" && status !== "no-data") {
+    throw new TypeError('reconciliation.status must be "ok" or "no-data".');
+  }
+  const ledgerLineCount = record["ledgerLineCount"];
+  if (
+    typeof ledgerLineCount !== "number" ||
+    !Number.isSafeInteger(ledgerLineCount) ||
+    ledgerLineCount < 0
+  ) {
+    throw new TypeError("reconciliation.ledgerLineCount must be a non-negative safe integer.");
+  }
+  return Object.freeze({
+    status,
+    period: toReconciliationPeriod(record["period"]),
+    generatedAt: requireDtoText(record["generatedAt"], "reconciliation.generatedAt"),
+    income: toReconciliationStream(record["income"], "income"),
+    expense: toReconciliationStream(record["expense"], "expense"),
+    tolerance: requireExactDecimal(record["tolerance"], "reconciliation.tolerance"),
+    reconciled: record["reconciled"] === true,
+    ledgerLineCount,
+  });
+}
+// END_CONTRACT: toReconciliationView
+
+// START_CONTRACT: toReconciliationMismatch
+// INPUTS: The typed M-033 FinanceReconciliationDiagnostic with exact Decimal totals.
+// OUTPUTS: A 409 envelope field (income/expense) plus diagnostic details as exact decimal strings.
+// ERRORS: A malformed diagnostic raises a programming TypeError; no secret or extra amount is added.
+// END_CONTRACT: toReconciliationMismatch
+export function toReconciliationMismatch(value: unknown): ReconciliationMismatchDto {
+  const record = requireDtoRecord(value, "reconciliation diagnostic");
+  const stream = record["stream"];
+  if (stream !== "income" && stream !== "expense") {
+    throw new TypeError('reconciliation diagnostic stream must be "income" or "expense".');
+  }
+  return Object.freeze({
+    field: stream,
+    details: Object.freeze([
+      Object.freeze({
+        path: "/viewTotal",
+        message: requireExactDecimal(record["viewTotal"], "diagnostic.viewTotal"),
+      }),
+      Object.freeze({
+        path: "/ledgerTotal",
+        message: requireExactDecimal(record["ledgerTotal"], "diagnostic.ledgerTotal"),
+      }),
+      Object.freeze({
+        path: "/difference",
+        message: requireExactDecimal(record["difference"], "diagnostic.difference"),
+      }),
+      Object.freeze({
+        path: "/tolerance",
+        message: requireExactDecimal(record["tolerance"], "diagnostic.tolerance"),
+      }),
+    ]),
+  });
+}
+// END_CONTRACT: toReconciliationMismatch
+
+// ---------------------------------------------------------------------------
 // Reporting/admin/simple view pass-through (jsonSafe keeps exact scalars)
 // ---------------------------------------------------------------------------
 
 export function toReportCatalogSummary(definition: unknown): unknown {
   return jsonSafe(definition);
+}
+
+// ---------------------------------------------------------------------------
+// Directory display names (M-074)
+// ---------------------------------------------------------------------------
+
+/** Canonical V-M-074 marker; fixed text only, never an id or a resolved name. */
+export const DIRECTORY_NAME_LOG_MARKER =
+  "[DirectoryNamesProjection][NameResolver][BLOCK_RESOLVE_NAMES]";
+
+export type DirectoryEntityKind = "employee" | "client" | "project";
+
+/**
+ * One injected read seam owned by the composition root. It returns an already formatted display name
+ * (employee full name, counterparty/client name or project name) or null when the row does not exist.
+ */
+export interface DirectoryNameLookupPort {
+  readonly findDisplayNameById: (id: string) => Promise<string | null>;
+}
+
+/** Optional directory ports; an absent port degrades every lookup of that kind to null. */
+export interface DirectoryNamePorts {
+  readonly employees?: DirectoryNameLookupPort | undefined;
+  readonly clients?: DirectoryNameLookupPort | undefined;
+  readonly projects?: DirectoryNameLookupPort | undefined;
+}
+
+/** Payload-free counters: only how many lookups happened, never which ids or names. */
+export interface DirectoryNameResolverStats {
+  readonly lookups: number;
+  readonly distinctIds: number;
+  readonly cacheHits: number;
+  readonly resolved: number;
+  readonly missing: number;
+  readonly unavailable: number;
+}
+
+export interface DirectoryNameResolver {
+  /** Resolve one id; null for a blank id, a missing port, an unknown row or a failing port. */
+  readonly resolve: (
+    kind: DirectoryEntityKind,
+    id: string | null | undefined,
+  ) => Promise<string | null>;
+  readonly stats: () => DirectoryNameResolverStats;
+  /** Emit the V-M-074 marker once per resolver instance; fixed counts only. */
+  readonly report: () => void;
+}
+
+export interface CreateDirectoryNameResolverOptions {
+  readonly directories?: DirectoryNamePorts | undefined;
+  readonly logger?: { readonly info: (message: string) => void } | undefined;
+}
+
+/** Typed contract error; raised only for malformed inputs, never for an unknown directory row. */
+export class DirectoryNamesProjectionError extends TypeError {
+  readonly code = "DIRECTORYNAMESPROJECTION_INVALID_INPUT" as const;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "DirectoryNamesProjectionError";
+  }
+}
+
+function directoryPort(
+  directories: DirectoryNamePorts | undefined,
+  kind: DirectoryEntityKind,
+): DirectoryNameLookupPort | undefined {
+  if (directories === undefined) return undefined;
+  const port =
+    kind === "employee"
+      ? directories.employees
+      : kind === "client"
+        ? directories.clients
+        : directories.projects;
+  if (port === undefined) return undefined;
+  if (typeof port.findDisplayNameById !== "function") {
+    throw new DirectoryNamesProjectionError(
+      `directories.${kind} must provide findDisplayNameById().`,
+    );
+  }
+  return port;
+}
+
+// START_CONTRACT: createDirectoryNameResolver
+// INPUTS: Optional employee/client/project directory ports plus an optional fixed-text logger.
+// OUTPUTS: A request-scoped resolver whose cache holds exactly one promise per distinct (kind, id) pair.
+// ERRORS: Malformed ports raise DIRECTORYNAMESPROJECTION_INVALID_INPUT at first use; unknown ids and port
+//         failures return null so the response stays valid and no label is invented.
+// END_CONTRACT: createDirectoryNameResolver
+export function createDirectoryNameResolver(
+  options: CreateDirectoryNameResolverOptions = {},
+): DirectoryNameResolver {
+  const directories = options.directories;
+  const logger = options.logger;
+  const cache = new Map<string, Promise<string | null>>();
+  let lookups = 0;
+  let cacheHits = 0;
+  let resolved = 0;
+  let missing = 0;
+  let unavailable = 0;
+  let reported = false;
+
+  async function resolve(
+    kind: DirectoryEntityKind,
+    id: string | null | undefined,
+  ): Promise<string | null> {
+    if (typeof id !== "string" || id.trim() === "") return null;
+    const key = `${kind}:${id}`;
+    const cached = cache.get(key);
+    if (cached !== undefined) {
+      cacheHits += 1;
+      return cached;
+    }
+    const port = directoryPort(directories, kind);
+    if (port === undefined) {
+      unavailable += 1;
+      const absent = Promise.resolve<string | null>(null);
+      cache.set(key, absent);
+      return absent;
+    }
+    lookups += 1;
+    const pending = (async (): Promise<string | null> => {
+      try {
+        const name = await port.findDisplayNameById(id);
+        if (typeof name === "string" && name.trim() !== "") {
+          resolved += 1;
+          return name;
+        }
+        missing += 1;
+        return null;
+      } catch {
+        missing += 1;
+        return null;
+      }
+    })();
+    cache.set(key, pending);
+    return pending;
+  }
+
+  return Object.freeze({
+    resolve,
+    stats: () =>
+      Object.freeze({
+        lookups,
+        distinctIds: cache.size,
+        cacheHits,
+        resolved,
+        missing,
+        unavailable,
+      }),
+    report: () => {
+      if (reported) return;
+      reported = true;
+      try {
+        logger?.info(
+          `${DIRECTORY_NAME_LOG_MARKER} lookups=${lookups} distinct=${cache.size} resolved=${resolved} missing=${missing} unavailable=${unavailable}`,
+        );
+      } catch {
+        // Observability must never change the response.
+      }
+    },
+  });
+}
+// END_CONTRACT: createDirectoryNameResolver
+
+/** One additive mapping from a raw id field to its display-name field. */
+export interface DirectoryNameFieldMapping {
+  readonly idField: string;
+  readonly nameField: string;
+  readonly kind: DirectoryEntityKind;
+}
+
+// START_CONTRACT: withDirectoryNames
+// INPUTS: Rows carrying raw employee/client/project ids, the field mappings and a request-scoped resolver.
+// OUTPUTS: The same rows with added name fields; every other member, ordering and numeric total is untouched.
+// ERRORS: A malformed row array raises DIRECTORYNAMESPROJECTION_INVALID_INPUT; unknown or missing names are null.
+// END_CONTRACT: withDirectoryNames
+export async function withDirectoryNames<T extends Record<string, unknown>>(
+  rows: readonly T[],
+  mappings: readonly DirectoryNameFieldMapping[],
+  resolver: DirectoryNameResolver,
+): Promise<readonly (T & Readonly<Record<string, string | null>>)[]> {
+  if (!Array.isArray(rows)) {
+    throw new DirectoryNamesProjectionError("rows must be an array.");
+  }
+  const decorated: (T & Readonly<Record<string, string | null>>)[] = [];
+  for (const row of rows) {
+    const additions: Record<string, string | null> = {};
+    for (const mapping of mappings) {
+      if (!(mapping.idField in row)) continue;
+      const rawId = row[mapping.idField];
+      additions[mapping.nameField] = await resolver.resolve(
+        mapping.kind,
+        typeof rawId === "string" ? rawId : null,
+      );
+    }
+    decorated.push(Object.freeze({ ...row, ...additions }));
+  }
+  resolver.report();
+  return Object.freeze(decorated);
+}
+// END_CONTRACT: withDirectoryNames
+
+/** Raw reference columns M-074 may enrich inside a dynamic report row. */
+export const REPORT_DIRECTORY_ID_COLUMNS = Object.freeze([
+  "employeeId",
+  "clientId",
+  "projectId",
+  "authorId",
+  "executorId",
+  "responsibleId",
+] as const);
+
+const REPORT_DIRECTORY_KINDS: Readonly<
+  Record<(typeof REPORT_DIRECTORY_ID_COLUMNS)[number], DirectoryEntityKind>
+> = Object.freeze({
+  employeeId: "employee",
+  clientId: "client",
+  projectId: "project",
+  authorId: "employee",
+  executorId: "employee",
+  responsibleId: "employee",
+});
+
+/** Report display-name value key for a raw reference column id (e.g. clientId -> clientIdName). */
+export function reportDirectoryNameField(columnId: string): string {
+  return `${columnId}Name`;
+}
+
+export interface DirectoryReportRow {
+  readonly values: Readonly<Record<string, string | null>>;
+}
+
+// START_CONTRACT: withReportDirectoryNames
+// INPUTS: Dynamic M-053 rows, the resolved report column ids and a request-scoped resolver.
+// OUTPUTS: Rows whose known reference columns gain a sibling `<id>Name` value; columns, keys, totals,
+//          ordering and every original value stay byte-for-byte unchanged.
+// ERRORS: A malformed row array raises DIRECTORYNAMESPROJECTION_INVALID_INPUT; unknown or missing names are null.
+// END_CONTRACT: withReportDirectoryNames
+export async function withReportDirectoryNames<TRow extends DirectoryReportRow>(
+  rows: readonly TRow[],
+  columnIds: readonly string[],
+  resolver: DirectoryNameResolver,
+): Promise<readonly TRow[]> {
+  if (!Array.isArray(rows)) {
+    throw new DirectoryNamesProjectionError("rows must be an array.");
+  }
+  const presentColumns = new Set(columnIds);
+  const referenceColumns = REPORT_DIRECTORY_ID_COLUMNS.filter((columnId) =>
+    presentColumns.has(columnId),
+  );
+  if (referenceColumns.length === 0) {
+    resolver.report();
+    return rows;
+  }
+  const decorated: TRow[] = [];
+  for (const row of rows) {
+    const additions: Record<string, string | null> = {};
+    for (const columnId of referenceColumns) {
+      const rawId = row.values[columnId];
+      if (typeof rawId !== "string" || rawId.length === 0) continue;
+      additions[reportDirectoryNameField(columnId)] = await resolver.resolve(
+        REPORT_DIRECTORY_KINDS[columnId],
+        rawId,
+      );
+    }
+    if (Object.keys(additions).length === 0) {
+      decorated.push(row);
+      continue;
+    }
+    decorated.push(
+      Object.freeze({
+        ...row,
+        values: Object.freeze({ ...row.values, ...additions }),
+      }) as TRow,
+    );
+  }
+  resolver.report();
+  return Object.freeze(decorated);
+}
+// END_CONTRACT: withReportDirectoryNames
+
+// ---------------------------------------------------------------------------
+// M-072 administration audit read DTO (payload-free projection)
+// ---------------------------------------------------------------------------
+
+/** Persisted `audit_entries.outcome` vocabulary; the read model never invents outcomes. */
+export const ADMIN_AUDIT_READ_OUTCOMES = Object.freeze([
+  "success",
+  "failure",
+  "denied",
+] as const);
+
+export type AdminAuditReadOutcome = (typeof ADMIN_AUDIT_READ_OUTCOMES)[number];
+
+export const ADMIN_AUDIT_READ_LIMIT_DEFAULT = 50;
+export const ADMIN_AUDIT_READ_LIMIT_MAX = 200;
+export const ADMIN_AUDIT_READ_OFFSET_MAX = 100_000;
+
+/**
+ * Bounded audit filters. `from`/`to` are business dates (YYYY-MM-DD, inclusive); the composition root owns
+ * the timezone semantics. `limit`/`offset` are mandatory after normalization so every query is bounded.
+ */
+export interface AdminAuditReadFilter {
+  readonly action?: string | undefined;
+  readonly outcome?: AdminAuditReadOutcome | undefined;
+  readonly targetKind?: string | undefined;
+  readonly targetId?: string | undefined;
+  readonly actorId?: string | undefined;
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+/**
+ * The only audit row shape that leaves M-072. It carries presence flags and bounded identifiers; before/after
+ * snapshots, reason text, secrets and hashes are never projected.
+ */
+export interface AdminAuditReadRow {
+  readonly id: string;
+  readonly occurredAt: string;
+  readonly actorId: string | null;
+  readonly action: string;
+  readonly outcome: AdminAuditReadOutcome;
+  readonly targetKind: string;
+  readonly targetId: string | null;
+  readonly reasonPresent: boolean;
+}
+
+export interface AdminAuditReadPage {
+  readonly rows: readonly AdminAuditReadRow[];
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+/**
+ * Raw `platform.audit_entries` projection handed over by the composition root. Only these columns may be
+ * selected; any extra column (payload, reason, hashes) is ignored by the projector.
+ */
+export type AdminAuditStoredRow = {
+  readonly id?: unknown;
+  readonly occurred_at?: unknown;
+  readonly actor_id?: unknown;
+  readonly action?: unknown;
+  readonly outcome?: unknown;
+  readonly entity_kind?: unknown;
+  readonly target_id?: unknown;
+  readonly reason_present?: unknown;
+};
+
+/** Injected SQL/port abstraction used by composition roots; M-072 never opens connections or reads env. */
+export interface AdminAuditQueryPort {
+  readonly list: (input: {
+    readonly tenantId: string;
+    readonly filter: AdminAuditReadFilter;
+  }) => Promise<{ readonly rows: readonly AdminAuditStoredRow[]; readonly total: number }>;
 }

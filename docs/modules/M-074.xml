@@ -1,0 +1,36 @@
+<M-074 NAME="DirectoryNamesProjection" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Project employee, client and project display names into finance, payroll and report DTOs.</purpose>
+  <path>apps/api/src/domain-http/dto.ts</path>
+  <source-path>apps/api/src/domain-http/dto.ts</source-path>
+  <test-path>apps/api/src/domain-http/index.test.ts</test-path>
+  <depends>M-010,M-011,M-020,M-065,M-070</depends>
+  <verification-ref>V-M-074</verification-ref>
+
+  <annotations>
+    <symbol-createDirectoryNameResolver PURPOSE="Resolve ids to display names through injected directory ports, cached per request." />
+    <symbol-withDirectoryNames PURPOSE="Decorate finance/payroll/report rows with resolved names without changing totals." />
+  </annotations>
+
+  <contract>
+    <purpose>Project employee, client and project display names into finance, payroll and report DTOs.</purpose>
+    <inputs>
+      <param name="rows" type="readonly ReportRow[]" description="Rows carrying employee/client/project identifiers." />
+      <param name="resolver" type="DirectoryNameResolver" description="Injected directory lookups; never a direct database call." />
+    </inputs>
+    <outputs>
+      <param name="rows" type="readonly ReportRow[]" description="Rows with added display-name fields; totals untouched." />
+    </outputs>
+    <errors>
+      <error code="DIRECTORYNAMESPROJECTION_INVALID_INPUT" description="Malformed identifier or resolver output." />
+    </errors>
+    <invariants>
+      <invariant-1>Names are additive only: numeric totals and ordering never change.</invariant-1>
+      <invariant-2>Missing names return null rather than invented labels.</invariant-2>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-1>Uses the M-011 and M-010 read ports already present in the stand composition.</note-1>
+  </notes>
+  <CrossLink to="UC-015" relation="implements" />
+</M-074>

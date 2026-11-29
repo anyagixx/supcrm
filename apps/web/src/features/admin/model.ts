@@ -8,6 +8,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { hasPermission, type ActorDto, type IdentityPermission } from "@sup/web/shell";
 import {
   ADMIN_AUDIT_ACTIONS,
+  ADMIN_AUDIT_MAX_LIMIT,
   ADMIN_AUDIT_OUTCOMES,
   ADMIN_AUDIT_TARGET_KINDS,
   ADMIN_JOB_RUN_STATES,
@@ -133,9 +134,8 @@ export const ADMIN_AUDIT_ACTION_LABELS: Readonly<Record<AdminAuditAction, string
 
 export const ADMIN_AUDIT_OUTCOME_LABELS: Readonly<Record<AdminAuditOutcome, string>> = Object.freeze({
   success: "Успешно",
-  unchanged: "Без изменений",
-  "dry-run": "Пробный запуск",
   failure: "Ошибка",
+  denied: "Отказано",
 });
 
 export const ADMIN_AUDIT_TARGET_LABELS: Readonly<Record<AdminAuditTargetKind, string>> = Object.freeze({
@@ -152,6 +152,15 @@ export const ADMIN_AUDIT_TARGET_LABELS: Readonly<Record<AdminAuditTargetKind, st
 
 export const ADMIN_DENIED_TEXT =
   "Раздел администрирования доступен только администратору с правом user:manage.";
+
+/** Persisted actions may come from M-054 or M-055; unknown bounded codes render as-is, never dropped silently. */
+export function auditActionLabel(action: string): string {
+  return (ADMIN_AUDIT_ACTION_LABELS as Readonly<Record<string, string>>)[action] ?? action;
+}
+
+export function auditTargetLabel(targetKind: string): string {
+  return (ADMIN_AUDIT_TARGET_LABELS as Readonly<Record<string, string>>)[targetKind] ?? targetKind;
+}
 
 export function canManageAdministration(actor: ActorDto | null | undefined): boolean {
   return hasPermission(actor, ADMIN_PERMISSION);
@@ -303,12 +312,17 @@ export interface AdminFilterFailure {
 }
 
 // START_CONTRACT: validateAuditFilter
-/** Validate every audit filter value against the canonical M-054 vocabularies before querying. */
+/** Validate every audit filter value against the persisted M-072 vocabularies before querying. */
 export function validateAuditFilter(input: {
   readonly action?: string | undefined;
   readonly outcome?: string | undefined;
   readonly targetKind?: string | undefined;
+  readonly targetId?: string | undefined;
+  readonly actorId?: string | undefined;
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
   readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
 }): AdminFilterResolution | AdminFilterFailure {
   const invalid = (message: string): AdminFilterFailure => ({
     ok: false,
@@ -328,8 +342,32 @@ export function validateAuditFilter(input: {
   ) {
     return invalid("Неизвестный тип объекта аудита.");
   }
-  if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 200)) {
-    return invalid("Лимит аудита должен быть целым числом от 1 до 200.");
+  const targetId = input.targetId?.trim();
+  if (targetId !== undefined && targetId.length > 200) {
+    return invalid("Идентификатор объекта аудита слишком длинный.");
+  }
+  const actorId = input.actorId?.trim();
+  if (actorId !== undefined && actorId.length > 200) {
+    return invalid("Идентификатор инициатора слишком длинный.");
+  }
+  const from = normalizeAuditDate(input.from);
+  if (from === null) return invalid("Дата начала должна быть в формате ГГГГ-ММ-ДД.");
+  const to = normalizeAuditDate(input.to);
+  if (to === null) return invalid("Дата окончания должна быть в формате ГГГГ-ММ-ДД.");
+  if (from !== undefined && to !== undefined && from > to) {
+    return invalid("Дата начала не может быть позже даты окончания.");
+  }
+  if (
+    input.limit !== undefined
+    && (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > ADMIN_AUDIT_MAX_LIMIT)
+  ) {
+    return invalid(`Лимит аудита должен быть целым числом от 1 до ${String(ADMIN_AUDIT_MAX_LIMIT)}.`);
+  }
+  if (
+    input.offset !== undefined
+    && (!Number.isInteger(input.offset) || input.offset < 0 || input.offset > 100_000)
+  ) {
+    return invalid("Смещение аудита должно быть целым неотрицательным числом.");
   }
 
   return {
@@ -340,9 +378,32 @@ export function validateAuditFilter(input: {
       ...(input.targetKind === undefined
         ? {}
         : { targetKind: input.targetKind as AdminAuditTargetKind }),
+      ...(targetId === undefined || targetId.length === 0 ? {} : { targetId }),
+      ...(actorId === undefined || actorId.length === 0 ? {} : { actorId }),
+      ...(from === undefined ? {} : { from }),
+      ...(to === undefined ? {} : { to }),
       ...(input.limit === undefined ? {} : { limit: input.limit }),
+      ...(input.offset === undefined ? {} : { offset: input.offset }),
     },
   };
+}
+
+/** Return the trimmed ISO date, undefined for empty input, or null when the value is not a calendar date. */
+function normalizeAuditDate(value: string | undefined): string | undefined | null {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) return null;
+  const [year, month, day] = trimmed.split("-").map(Number) as [number, number, number];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year
+    || date.getUTCMonth() !== month - 1
+    || date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return trimmed;
 }
 // END_CONTRACT: validateAuditFilter
 
@@ -384,11 +445,11 @@ export function countRunStates(
 }
 
 /**
- * Audit rows are payload-free: only bounded metadata is returned for local status text. The
- * `before`/`after` snapshots stay in the type for fidelity with M-054 but never reach the DOM.
+ * Audit rows are payload-free by construction: the server projects only bounded metadata. The
+ * summary therefore cannot describe before/after values, reason text or error codes.
  */
 export function describeAuditEntry(entry: AdminAuditEntry): string {
-  return `${ADMIN_AUDIT_ACTION_LABELS[entry.action]} · ${ADMIN_AUDIT_TARGET_LABELS[entry.targetKind]} · ${
+  return `${auditActionLabel(entry.action)} · ${auditTargetLabel(entry.targetKind)} · ${
     ADMIN_AUDIT_OUTCOME_LABELS[entry.outcome]
   }`;
 }

@@ -1,0 +1,37 @@
+<M-076 NAME="ReportCoverage" TYPE="CORE_LOGIC" STATUS="done">
+  <purpose>Port the remaining dump reports that have provable formulas and keep the rest explicit deferrals.</purpose>
+  <path>packages/domain/src/reporting/index.ts</path>
+  <source-path>packages/domain/src/reporting/index.ts</source-path>
+  <test-path>packages/domain/src/reporting/index.test.ts</test-path>
+  <depends>M-030,M-031,M-032,M-033,M-053</depends>
+  <verification-ref>V-M-076</verification-ref>
+
+  <annotations>
+    <symbol-registerPortedReport PURPOSE="Move a report from structured deferral to a ported definition with an evaluator." />
+    <symbol-assertReportCoverage PURPOSE="Prove every registry entry is either ported with a fixture or an explicit deferral." />
+  </annotations>
+
+  <contract>
+    <purpose>Port the remaining dump reports that have provable formulas and keep the rest explicit deferrals.</purpose>
+    <inputs>
+      <param name="definitions" type="ReportDefinition[]" description="The 45-report registry with dump evidence per entry." />
+      <param name="ports" type="ReportingPorts" description="Read-only ports supplying report inputs." />
+    </inputs>
+    <outputs>
+      <param name="coverage" type="ReportCoverageReport" description="Ported and deferred counts with reasons and fixture ids." />
+    </outputs>
+    <errors>
+      <error code="REPORTINGANALYTICS_REGISTRY_INCOMPLETE" description="Registry drift from the dump enumeration." />
+      <error code="REPORTINGANALYTICS_FIXTURE_MISMATCH" description="A golden fixture disagrees with the evaluator." />
+    </errors>
+    <invariants>
+      <invariant-1>A ported report always has a golden fixture; a deferral never returns rows or totals.</invariant-1>
+      <invariant-2>No report formula is invented without dump evidence.</invariant-2>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-1>Target: every report with a provable DCS/BSL formula is ported; the rest stay explicit.</note-1>
+  </notes>
+  <CrossLink to="UC-015" relation="implements" />
+</M-076>

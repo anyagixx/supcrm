@@ -17,9 +17,14 @@ export interface PayrollSectionProps {
 const PAYROLL_ERROR = "Не удалось загрузить себестоимость по сотрудникам.";
 
 const PAYROLL_COLUMNS: readonly FinanceTableColumn<CostGroup>[] = [
-  { id: "employee", title: "Сотрудник", value: (row) => row.employeeId ?? EMPTY_CELL },
+  {
+    id: "employee",
+    title: "Сотрудник",
+    // M-074: ФИО when the server resolved it, otherwise the raw id; never a fabricated label.
+    value: (row) => row.employeeName ?? row.employeeId ?? EMPTY_CELL,
+  },
   { id: "period", title: "Период", value: (row) => row.period ?? EMPTY_CELL },
-  { id: "project", title: "Проект", value: (row) => row.projectId ?? EMPTY_CELL },
+  { id: "project", title: "Проект", value: (row) => row.projectName ?? row.projectId ?? EMPTY_CELL },
   { id: "amount", title: "Сумма", align: "end", value: (row) => formatMoney(row.amount) },
   { id: "lines", title: "Строк", align: "end", value: (row) => formatCount(row.lineCount) },
 ];
@@ -62,8 +67,8 @@ export function PayrollSection({ api, period }: PayrollSectionProps) {
       ) : (
         <>
           <FinanceNote>
-            API возвращает идентификаторы сотрудников, а не имена; суммы и идентификаторы не попадают в
-            аудит-маркеры.
+            Если справочник сотрудников недоступен, API возвращает идентификаторы сотрудников, а не имена;
+            при наличии ФИО показывается оно. Суммы и идентификаторы не попадают в аудит-маркеры.
           </FinanceNote>
           <FinanceTable
             caption="Себестоимость по сотрудникам за период"

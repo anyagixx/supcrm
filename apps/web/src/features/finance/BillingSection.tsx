@@ -15,7 +15,7 @@ import type {
 } from "./api";
 import { FinanceErrorState, FinanceNote, FinanceStatus } from "./AsyncState";
 import { FinanceTable, type FinanceTableColumn } from "./FinanceTable";
-import { formatCount, formatMoney, labelTimeSheetStatus } from "./model";
+import { EMPTY_CELL, formatCount, formatMoney, labelTimeSheetStatus } from "./model";
 
 export interface BillingSectionProps {
   readonly api: FinanceApi;
@@ -27,14 +27,24 @@ const CREDIT_ERROR = "Не удалось загрузить кредит по �
 const PAYMENT_ERROR = "Не удалось загрузить статусы оплат.";
 
 const REVENUE_COLUMNS: readonly FinanceTableColumn<RevenueGroup>[] = [
-  { id: "client", title: "Клиент", value: (row) => row.clientId ?? "Без клиента" },
+  {
+    id: "client",
+    title: "Клиент",
+    // M-074: resolved name when present, raw id otherwise; never a fabricated label.
+    value: (row) => row.clientName ?? row.clientId ?? "Без клиента",
+  },
+  {
+    id: "project",
+    title: "Проект",
+    value: (row) => row.projectName ?? row.projectId ?? EMPTY_CELL,
+  },
   { id: "billed", title: "Выставлено", align: "end", value: (row) => formatMoney(row.billed) },
   { id: "earned", title: "Заработано", align: "end", value: (row) => formatMoney(row.earned) },
   { id: "lines", title: "Строк", align: "end", value: (row) => formatCount(row.lineCount) },
 ];
 
 const CREDIT_COLUMNS: readonly FinanceTableColumn<ClientCreditRow>[] = [
-  { id: "client", title: "Клиент", value: (row) => row.clientId },
+  { id: "client", title: "Клиент", value: (row) => row.clientName ?? row.clientId },
   { id: "billed", title: "Выставлено", align: "end", value: (row) => formatMoney(row.billed) },
   { id: "paid", title: "Оплачено", align: "end", value: (row) => formatMoney(row.paid) },
   { id: "credit", title: "Кредит", align: "end", value: (row) => formatMoney(row.credit) },

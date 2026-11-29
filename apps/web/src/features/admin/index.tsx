@@ -38,8 +38,9 @@
 // Added the jobs panel: definitions with cadence/enabled state, an audited enable toggle, run history with state,
 // attempt/maxAttempts and bounded error codes, and a manual rerun. The rerun key is stable per run, so a second rerun
 // reuses it and the panel displays the prior result (`created: false`) instead of duplicating the effect.
-// Added the audit panel with action/outcome/target-kind filters and a read-only detail that withholds before/after
-// payloads entirely. Credential references are rendered only as "ссылка на хранилище"; values never enter the DOM.
+// Added the audit panel with action/outcome/target/actor/date filters, deterministic pagination and a read-only
+// detail over the payload-free M-072 rows; before/after payloads, reason text, secrets and hashes are never part of
+// the boundary. Credential references are rendered only as "ссылка на хранилище"; values never enter the DOM.
 // Gated the console on M-008 checkPermissionAccess(actor, "user:manage", "admin"); a denied actor receives a neutral
 // 403 without a data request, and panel actions defensively refuse without an API call.
 // Accessibility: section landmarks with headings, tablist/tab/tabpanel semantics with arrow/Home/End navigation,
@@ -47,11 +48,10 @@
 // Verification: jsdom + Testing Library with a fake AdminApi covering users, access chain, rerun idempotency, audited
 // enable toggle, audit list/filter/payload withholding, non-admin denial, empty/error/loading, accessibility, markers
 // and the no-fetch source guard.
-// Deferred with reasons: M-065 exposes no admin mutation or audit-list HTTP route yet, so runJob/setJobEnabled/listAudit
-// are typed seam methods waiting for an adapter/wiring change outside this write scope; user creation/editing and role/
-// group administration are M-054 workflows not required by the M-071 screens; live refresh, pagination beyond the
-// server limit, CSV export and deep-link route mounting belong to M-066/M-071 wiring. Documentation, indexes,
-// manifests, runtime, shell, other features and sup_conf_xml were not modified.
+// Deferred with reasons: user creation/editing and role/group administration are M-054 workflows not required by
+// the M-071 screens; live refresh, CSV export and deep-link route mounting belong to M-066/M-071 wiring. The M-072
+// audit route is consumed through the injected AdminApi; the browser transport adapter is wired by M-066.
+// Documentation, indexes, manifests, runtime, shell, other features and sup_conf_xml were not modified.
 // END_CHANGE_SUMMARY
 
 // START_BLOCK_PUBLIC_API
@@ -78,6 +78,8 @@ export {
   ADMIN_TAB_LABELS,
   ADMIN_USER_KIND_LABELS,
   ADMIN_WORKSPACE_TABS,
+  auditActionLabel,
+  auditTargetLabel,
   buildAccessDerivation,
   buildAccessRequest,
   buildRerunRequest,
@@ -98,7 +100,9 @@ export {
 } from "./model";
 export {
   ADMIN_AUDIT_ACTIONS,
+  ADMIN_AUDIT_MAX_LIMIT,
   ADMIN_AUDIT_OUTCOMES,
+  ADMIN_AUDIT_PAGE_SIZE,
   ADMIN_AUDIT_TARGET_KINDS,
   ADMIN_JOB_RUN_STATES,
   ADMIN_SUBJECT_KINDS,
@@ -113,6 +117,7 @@ export {
   type AdminAuditEntry,
   type AdminAuditFilter,
   type AdminAuditOutcome,
+  type AdminAuditPage,
   type AdminAuditTargetKind,
   type AdminCredentialReferences,
   type AdminErrorPresentation,

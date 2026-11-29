@@ -16,7 +16,7 @@
 // createHttpProjectsApi -> M-068 project/RFC reads and versioned writes with typed ProjectsApiError
 // createHttpServiceDeskApi -> M-069 binder over the feature's own transport-bound adapter
 // createHttpFinanceApi -> M-070 binder over the feature's own transport-bound adapter
-// createHttpAdminApi -> M-071 admin reads, idempotent job operations and the typed audit refusal
+// createHttpAdminApi -> M-071 admin reads, idempotent job operations and the M-072 audit read page
 // createRuntimeLoginClient -> POST /api/v1/session/login exchange + DTO/actor validation
 // END_MODULE_MAP
 
@@ -31,7 +31,7 @@
 //   and a stable ProjectsApiError mapping (never a raw server message).
 // - Add M-069/M-070 binders that reuse the features' own transport-bound adapters over the same session transport.
 // - Add the M-071 admin adapter: /api/v1/admin users/access/jobs/runs reads, POST rerun and POST enabled operations,
-//   and listAudit refused as ADMINWORKSPACE_UNAVAILABLE because M-054 exposes no audit read model.
+//   and the M-072 GET /api/v1/admin/audit payload-free {rows,total,limit,offset} page.
 // END_CHANGE_SUMMARY
 
 import type { WorkbenchApi } from "../features/dashboard/index";
@@ -67,8 +67,8 @@ import {
   type AdminAccessRequest,
   type AdminApi,
   type AdminApiErrorCode,
-  type AdminAuditEntry,
   type AdminAuditFilter,
+  type AdminAuditPage,
   type AdminJobEnableRequest,
   type AdminJobInspectionView,
   type AdminJobRerunResult,
@@ -392,21 +392,6 @@ async function adminCall<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Audit is not exposed by M-054 at all, so every transport refusal is the same typed unavailability. */
-async function adminAuditCall<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call();
-  } catch (cause) {
-    if (cause instanceof DomainHttpTransportError) {
-      throw new AdminApiError(
-        "ADMINWORKSPACE_UNAVAILABLE",
-        "The audit read model is unavailable.",
-      );
-    }
-    throw cause;
-  }
-}
-
 export interface CreateHttpAdminApiOptions extends CreateRuntimeAdapterOptions {
   /** Optional deterministic idempotency keys for job operations (tests/stand composition). */
   readonly newIdempotencyKey?: (() => string) | undefined;
@@ -415,9 +400,9 @@ export interface CreateHttpAdminApiOptions extends CreateRuntimeAdapterOptions {
 // START_CONTRACT: createHttpAdminApi
 // [WebRuntimeWiring][HttpAdapters][BLOCK_MAP_DTO] Bind the M-071 AdminApi to the session transport.
 // INPUTS: Session seam, optional transport/base URL and an optional idempotency-key generator.
-// OUTPUTS: The exact M-071 AdminApi over the documented admin routes and the M-071 job operation routes.
-// ERRORS: Every refusal is an AdminApiError; listAudit fails as ADMINWORKSPACE_UNAVAILABLE because M-054 has no
-//         audit read model (the route answers DOMAINHTTP_NOT_FOUND and no rows are fabricated).
+// OUTPUTS: The exact M-071 AdminApi over the documented admin routes, the M-071 job operation routes and the
+//          M-072 payload-free audit read page.
+// ERRORS: Every refusal is an AdminApiError; the audit route maps a typed 403/400 through adminCall.
 // END_CONTRACT: createHttpAdminApi
 export function createHttpAdminApi(options: CreateHttpAdminApiOptions): AdminApi {
   const newIdempotencyKey = options.newIdempotencyKey ?? newRequestId;
@@ -478,19 +463,19 @@ function adminApiOverTransport(
         body: { enabled: request.enabled },
       })),
     listAudit: (filter: AdminAuditFilter = {}) =>
-      adminAuditCall(async () => {
-        const entries = await transport.request<readonly AdminAuditEntry[]>({
+      adminCall(async () => {
+        const page = await transport.request<AdminAuditPage>({
           method: "GET",
           path: "/api/v1/admin/audit",
           query: { ...filter },
         });
-        if (!Array.isArray(entries)) {
+        if (!Array.isArray(page.rows) || typeof page.total !== "number") {
           throw new AdminApiError(
             "ADMINWORKSPACE_UNAVAILABLE",
-            "The audit read model is unavailable.",
+            "The audit read model returned an invalid page.",
           );
         }
-        return entries;
+        return page;
       }),
   });
 }

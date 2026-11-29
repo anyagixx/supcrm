@@ -1,0 +1,25 @@
+<V-M-073 MODULE="M-073" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/api/src/domain-http/index.test.ts</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/api/src/domain-http/index.test.ts</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Reconciliation returns exact view and ledger totals with a zero difference.</scenario-1>
+    <scenario-2 kind="failure">A tampered total yields a typed mismatch diagnostic.</scenario-2>
+    <scenario-3 kind="failure">An actor without payroll:read is denied.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[FinanceReconciliation][ReconcileRoute][BLOCK_RECONCILE]</marker-1>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets, payloads or personal data may appear in test logs.</note-2>
+  </notes>
+</V-M-073>

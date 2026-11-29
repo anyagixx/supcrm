@@ -39,7 +39,11 @@ export type TimeSheetStatus =
 export interface RevenueGroup {
   readonly period: string | null;
   readonly clientId: string | null;
+  /** M-074 display name; null when the directory port is absent or the row is unknown. */
+  readonly clientName?: string | null;
   readonly projectId: string | null;
+  /** M-074 display name; null when the directory port is absent or the row is unknown. */
+  readonly projectName?: string | null;
   readonly billed: string;
   readonly earned: string;
   readonly lineCount: number;
@@ -61,7 +65,11 @@ export interface RevenueView {
 export interface CostGroup {
   readonly period: string | null;
   readonly employeeId: string | null;
+  /** Employee full name (ФИО) from M-074; null when unavailable, never an invented label. */
+  readonly employeeName?: string | null;
   readonly projectId: string | null;
+  /** M-074 display name; null when the directory port is absent or the row is unknown. */
+  readonly projectName?: string | null;
   readonly amount: string;
   readonly lineCount: number;
 }
@@ -103,6 +111,8 @@ export interface MarginView {
 
 export interface ClientCreditRow {
   readonly clientId: string;
+  /** M-074 client display name; null when the directory port is absent or the row is unknown. */
+  readonly clientName?: string | null;
   readonly billed: string;
   readonly paid: string;
   readonly credit: string;
@@ -139,6 +149,37 @@ export interface PaymentStatusByStatusView {
   readonly redacted: boolean;
   readonly groups: readonly PaymentStatusGroup[];
   readonly totals: Readonly<{ rowCount: number; billed: string; paid: string }>;
+}
+
+/**
+ * Authoritative M-033 reconciliation over posted M-030 ledger movements. Every amount is the
+ * server's exact decimal string; the browser never adds, subtracts or rounds them.
+ */
+export interface ReconciliationStream {
+  readonly stream: "income" | "expense";
+  readonly viewTotal: string;
+  readonly ledgerTotal: string;
+  readonly difference: string;
+}
+
+export interface ReconciliationView {
+  readonly status: FinanceViewStatus;
+  readonly period: FinancePeriodWindow;
+  readonly generatedAt: string;
+  readonly income: ReconciliationStream;
+  readonly expense: ReconciliationStream;
+  readonly tolerance: string;
+  readonly reconciled: boolean;
+  readonly ledgerLineCount: number;
+}
+
+/** Exact diagnostic carried by the 409 mismatch envelope; no other amount is disclosed. */
+export interface FinanceReconciliationDiagnostic {
+  readonly stream: "income" | "expense";
+  readonly viewTotal: string;
+  readonly ledgerTotal: string;
+  readonly difference: string;
+  readonly tolerance: string;
 }
 
 // --- Reporting read models (exactly M-053 over M-065 jsonSafe) --------------
@@ -332,6 +373,8 @@ export interface FinanceApi {
   readonly financeMargin: (request: FinanceMarginRequest) => Promise<MarginView>;
   readonly clientCredit: (request: ClientCreditRequest) => Promise<ClientCreditView>;
   readonly paymentStatus: (request: PaymentStatusRequest) => Promise<PaymentStatusByStatusView>;
+  /** POST /api/v1/finance/reconcile is payroll:read only and returns exact view/ledger diagnostics. */
+  readonly reconcile: (period: FinancePeriod) => Promise<ReconciliationView>;
   /** GET /api/v1/payroll/cost is payroll:read only and grouped by period/employee. */
   readonly payrollCost: (period: FinancePeriod) => Promise<CostView>;
   readonly listReports: () => Promise<readonly ReportDefinitionSummary[]>;
@@ -458,6 +501,12 @@ export function createFinanceApi(
         method: "POST",
         path: "/api/v1/finance/payment-status",
         body: paymentStatusBody(request),
+      }),
+    reconcile: (period) =>
+      transport.request<ReconciliationView>({
+        method: "POST",
+        path: "/api/v1/finance/reconcile",
+        body: periodBody(period),
       }),
     payrollCost: (period) =>
       transport.request<CostView>({

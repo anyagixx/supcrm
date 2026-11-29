@@ -7,8 +7,10 @@
  * - `AdminUserView` is the exact M-054 user view (opaque vault references only).
  * - `AdminUserRow` adds the server-projected presentation fields the users table needs
  *   (`roleNames`, `lastActivityAt`); the adapter resolves them without ever exposing a secret.
- * - `AdminAccessReport`, `AdminJobInspectionView`, `AdminJobRunView`, `AdminJobScheduleView`
- *   and `AdminAuditEntry` mirror the M-054 read models.
+ * - `AdminAccessReport`, `AdminJobInspectionView`, `AdminJobRunView` and `AdminJobScheduleView`
+ *   mirror the M-054 read models.
+ * - `AdminAuditEntry`/`AdminAuditPage` mirror the payload-free M-072 GET /api/v1/admin/audit page:
+ *   before/after snapshots, reason text, secrets and hashes never cross this boundary.
  *
  * An adapter may throw `AdminApiError` for a typed refusal; the UI renders the bounded code.
  */
@@ -234,9 +236,8 @@ export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
 
 export const ADMIN_AUDIT_OUTCOMES = Object.freeze([
   "success",
-  "unchanged",
-  "dry-run",
   "failure",
+  "denied",
 ] as const);
 
 export type AdminAuditOutcome = (typeof ADMIN_AUDIT_OUTCOMES)[number];
@@ -256,31 +257,44 @@ export const ADMIN_AUDIT_TARGET_KINDS = Object.freeze([
 export type AdminAuditTargetKind = (typeof ADMIN_AUDIT_TARGET_KINDS)[number];
 
 /**
- * Exact M-054 audit entry. `before`/`after` can hold internal payloads, so the UI never renders
- * them: the audit detail states that the change body is withheld.
+ * Payload-free M-072 audit row returned by GET /api/v1/admin/audit. The server never projects
+ * before/after snapshots, reason text, secrets or hashes: only this bounded metadata crosses the boundary.
+ * `action` and `targetKind` stay open strings because the persisted trail also records M-055 job evidence.
  */
 export interface AdminAuditEntry {
   readonly id: string;
-  readonly at: string;
-  readonly action: AdminAuditAction;
+  readonly occurredAt: string;
+  readonly actorId: string | null;
+  readonly action: string;
   readonly outcome: AdminAuditOutcome;
-  readonly actorId: string;
-  readonly actorKind: AdminUserKind;
-  readonly tenantId: string;
-  readonly correlationId: string;
-  readonly reason: string;
-  readonly targetKind: AdminAuditTargetKind;
-  readonly targetId: string;
-  readonly before: Readonly<Record<string, unknown>> | null;
-  readonly after: Readonly<Record<string, unknown>> | null;
-  readonly errorCode: string | null;
+  readonly targetKind: string;
+  readonly targetId: string | null;
+  readonly reasonPresent: boolean;
 }
+
+/** Deterministic audit page returned by the server: occurredAt DESC, id DESC. */
+export interface AdminAuditPage {
+  readonly rows: readonly AdminAuditEntry[];
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+export const ADMIN_AUDIT_MAX_LIMIT = 200;
+export const ADMIN_AUDIT_PAGE_SIZE = 25;
 
 export interface AdminAuditFilter {
   readonly action?: AdminAuditAction | undefined;
   readonly outcome?: AdminAuditOutcome | undefined;
   readonly targetKind?: AdminAuditTargetKind | undefined;
+  readonly targetId?: string | undefined;
+  readonly actorId?: string | undefined;
+  /** Inclusive business date (YYYY-MM-DD). */
+  readonly from?: string | undefined;
+  /** Inclusive business date (YYYY-MM-DD). */
+  readonly to?: string | undefined;
   readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
 }
 
 /** Typed administration refusal. The UI renders `code` and a bounded local message only. */
@@ -290,7 +304,6 @@ export type AdminApiErrorCode =
   | "ADMINWORKSPACE_NOT_FOUND"
   | "ADMINWORKSPACE_CONFLICT"
   | "ADMINWORKSPACE_JOB_REFUSED"
-  | "ADMINWORKSPACE_AUDIT_UNAVAILABLE"
   | "ADMINWORKSPACE_UNAVAILABLE";
 
 export class AdminApiError extends Error {
@@ -315,7 +328,7 @@ export interface AdminApi {
   readonly listJobRuns: (request?: AdminJobsRequest) => Promise<readonly AdminJobRunView[]>;
   readonly runJob: (request: AdminJobRunRequest) => Promise<AdminJobRerunResult>;
   readonly setJobEnabled: (request: AdminJobEnableRequest) => Promise<AdminJobScheduleView>;
-  readonly listAudit: (filter?: AdminAuditFilter) => Promise<readonly AdminAuditEntry[]>;
+  readonly listAudit: (filter?: AdminAuditFilter) => Promise<AdminAuditPage>;
 }
 // END_CONTRACT: Admin API boundary
 
@@ -329,7 +342,6 @@ const ERROR_MESSAGES: Readonly<Record<AdminApiErrorCode, string>> = Object.freez
   ADMINWORKSPACE_NOT_FOUND: "Запись административного раздела не найдена.",
   ADMINWORKSPACE_CONFLICT: "Данные изменились: обновите раздел и повторите действие.",
   ADMINWORKSPACE_JOB_REFUSED: "Операция с заданием отклонена сервером.",
-  ADMINWORKSPACE_AUDIT_UNAVAILABLE: "Журнал аудита временно недоступен.",
   ADMINWORKSPACE_UNAVAILABLE: "Административный сервис временно недоступен.",
 });
 

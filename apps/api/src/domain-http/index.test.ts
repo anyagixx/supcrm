@@ -26,15 +26,30 @@ import type { TimeSheetView } from "@sup/domain/billing";
 import type { ProblemView } from "@sup/domain/problems";
 import type { RfcView } from "@sup/domain/rfc";
 import type { ProjectView } from "@sup/domain/projects";
+import { FinanceViewsError, type ReconciliationView } from "@sup/domain/finance-views";
+import { parseDecimal } from "@sup/data/foundation";
 import type { AdminConsoleApi } from "../admin/index";
 import type { DomainServices, DomainHttpActor, DomainHttpAuthPort } from "./contract";
 import {
+  AdminAuditReadError,
+  createAuditReadModel,
+  toAdminAuditView,
+} from "./routes/admin";
+import {
+  DIRECTORY_NAME_LOG_MARKER,
+  DirectoryNamesProjectionError,
   DomainHttpTransportError,
+  createDirectoryNameResolver,
   toClientPortalApi,
   toEntityApi,
   toWorkbenchApi,
   createDomainRoutes,
   createDomainHttpContext,
+  withDirectoryNames,
+  withReportDirectoryNames,
+  type AdminAuditReadFilter,
+  type AdminAuditStoredRow,
+  type DirectoryNamePorts,
   type DomainHttpTransport,
   type DomainHttpTransportRequest,
 } from "./index";
@@ -42,6 +57,25 @@ import {
 const TOKEN = "a".repeat(43);
 const CSRF = "b".repeat(43);
 const NOW = "2026-01-01T00:00:00.000Z";
+
+/**
+ * Raw audit_entries projection. The extra before/after/reason/payload keys simulate a leaky SELECT: the M-072
+ * projector must ignore them so the route response stays payload-free.
+ */
+const AUDIT_READ_ROW = {
+  id: "audit-1",
+  occurred_at: "2026-11-28T09:30:00.000Z",
+  actor_id: "admin-1",
+  action: "job-rerun",
+  outcome: "success",
+  entity_kind: "job-run",
+  target_id: "run-1",
+  reason_present: true,
+  before: { passwordHash: "hash-secret-value" },
+  after: { token: "token-secret-value" },
+  reason: "secret-reason-text",
+  redacted_payload: { secret: "payload-secret-value" },
+};
 
 function internalActor(overrides: Partial<DomainHttpActor> = {}): DomainHttpActor {
   return {
@@ -55,8 +89,19 @@ function internalActor(overrides: Partial<DomainHttpActor> = {}): DomainHttpActo
   } as DomainHttpActor;
 }
 
-function clientActor(overrides: Partial<DomainHttpActor> = {}): DomainHttpActor {
+function adminActor(overrides: Partial<DomainHttpActor> = {}): DomainHttpActor {
   return {
+    id: "admin-1",
+    kind: "internal",
+    employerId: "tenant-a",
+    roles: ["administrator"],
+    permissions: ["user:manage"],
+    projectAssignments: [],
+    ...overrides,
+  } as DomainHttpActor;
+}
+
+function clientActor(overrides: Partial<DomainHttpActor> = {}): DomainHttpActor {  return {
     id: "client-user-1",
     kind: "client",
     employerId: "client-employer",
@@ -237,6 +282,37 @@ function timeSheetView(overrides: Partial<TimeSheetView> = {}): TimeSheetView {
   } as unknown as TimeSheetView;
 }
 
+function reconciliationView(overrides: Partial<ReconciliationView> = {}): ReconciliationView {
+  const equal = (value: string) => parseDecimal(value);
+  return {
+    status: "ok",
+    period: {
+      fromDate: "2026-01-01",
+      toDate: "2026-01-31",
+      from: "2026-01-01T00:00:00.000Z",
+      toExclusive: "2026-01-31T21:00:00.000Z",
+      businessTimeZone: "Europe/Moscow",
+    },
+    generatedAt: NOW,
+    income: {
+      stream: "income",
+      viewTotal: equal("1234567.89"),
+      ledgerTotal: equal("1234567.89"),
+      difference: equal("0.00"),
+    },
+    expense: {
+      stream: "expense",
+      viewTotal: equal("987654.32"),
+      ledgerTotal: equal("987654.32"),
+      difference: equal("0.00"),
+    },
+    tolerance: equal("0.00"),
+    reconciled: true,
+    ledgerLineCount: 9,
+    ...overrides,
+  } as ReconciliationView;
+}
+
 interface Harness {
   readonly app: ReturnType<typeof createDomainRoutes>;
   readonly logs: string[];
@@ -245,18 +321,43 @@ interface Harness {
     createdTasks: Array<{ actor: unknown; input: Record<string, unknown> }>;
     updatedTasks: Array<{ actor: unknown; input: Record<string, unknown> }>;
     transitionCalls: Array<Record<string, unknown>>;
+    reconcileCalls: Array<{ actor: unknown; query: unknown }>;
+    reconcileError: unknown;
     denyProjects: boolean;
+    auditCalls: Array<{ tenantId: string; filter: AdminAuditReadFilter }>;
+    auditRows: readonly AdminAuditStoredRow[];
+    auditTotal: number;
+    auditError: unknown;
   };
 }
 
-function createHarness(): Harness {
+interface HarnessOptions {
+  /** Optional M-074 directory ports passed to the composition context. */
+  readonly directories?: DirectoryNamePorts;
+  /** Replaces the default finance service; only the methods a test calls must exist. */
+  readonly finance?: unknown;
+  /** Replaces the default reporting service; only the methods a test calls must exist. */
+  readonly reporting?: unknown;
+  /** M-072 audit rows returned by the fake query port (defaults to one job-audit row). */
+  readonly auditRows?: readonly AdminAuditStoredRow[];
+  readonly auditTotal?: number;
+  readonly auditError?: unknown;
+}
+
+function createHarness(options: HarnessOptions = {}): Harness {
   const logs: string[] = [];
   const state: Harness["state"] = {
     actor: internalActor(),
     createdTasks: [],
     updatedTasks: [],
     transitionCalls: [],
+    reconcileCalls: [],
+    reconcileError: undefined,
     denyProjects: false,
+    auditCalls: [],
+    auditRows: options.auditRows ?? [AUDIT_READ_ROW],
+    auditTotal: options.auditTotal ?? (options.auditRows ?? [AUDIT_READ_ROW]).length,
+    auditError: options.auditError,
   };
   const auth: DomainHttpAuthPort = {
     authenticate: async (token) => {
@@ -410,15 +511,25 @@ function createHarness(): Harness {
     rfcClosure: {},
   };
 
-  const finance = {
-    queries: { revenue: async () => ({}), cost: async () => ({}), margin: async () => ({}), employeeDebit: async () => ({}), reconcile: async () => ({}) },
+  const finance = options.finance ?? {
+    queries: {
+      revenue: async () => ({}),
+      cost: async () => ({}),
+      margin: async () => ({}),
+      employeeDebit: async () => ({}),
+      reconcile: async (actor: unknown, query: unknown) => {
+        state.reconcileCalls.push({ actor, query });
+        if (state.reconcileError !== undefined) throw state.reconcileError;
+        return reconciliationView();
+      },
+    },
     margin: { calculateMargin: async () => ({}) },
     clientCredit: { clientCredit: async () => ({}) },
     paymentStatus: { listUnpaid: async () => ({}), listPaidForClosure: async () => ({}), byStatus: async () => ({}) },
     resolvePeriod: () => ({}),
   };
 
-  const reporting = {
+  const reporting = options.reporting ?? {
     catalog: {
       list: () => [],
       get: () => null,
@@ -432,12 +543,21 @@ function createHarness(): Harness {
     resolvePeriod: async () => ({}),
   };
 
+  const auditRead = createAuditReadModel({
+    list: async (input: { readonly tenantId: string; readonly filter: AdminAuditReadFilter }) => {
+      state.auditCalls.push(input);
+      if (state.auditError !== undefined) throw state.auditError;
+      return { rows: state.auditRows, total: state.auditTotal };
+    },
+  });
+
   const admin = {
     users: { listUsers: async () => [] },
     access: {},
     accessReports: { explainAccess: async () => ({ userId: "user-1" }) },
     jobs: { inspectJobs: async () => ({ jobs: [] }), listJobRuns: async () => [] },
     backupRestore: {},
+    auditRead,
   };
 
   const services = {
@@ -462,6 +582,7 @@ function createHarness(): Harness {
       listComments: async () => [],
       listSystems: async () => [],
     },
+    ...(options.directories === undefined ? {} : { directories: options.directories }),
     logger: { info: (message) => logs.push(message) },
   });
   return { app, logs, state };
@@ -751,6 +872,109 @@ describe("M-065 route contract", () => {
     const approved = await harness.app.request("/api/v1/leave/requests/leave-1/approve", mutation("idem-approve", "1"));
     expect(approved.status).toBe(200);
   });
+  test("reconciles exact view and ledger totals for a payroll:read actor", async () => {
+    const harness = createHarness();
+    const response = await harness.app.request("/api/v1/finance/reconcile", {
+      method: "POST",
+      headers: { ...headers(true), "content-type": "application/json" },
+      body: JSON.stringify({ from: "2026-01-01", to: "2026-01-31" }),
+    });
+    expect(response.status).toBe(200);
+    const body = await json(response);
+    expect(body).toMatchObject({
+      status: "ok",
+      tolerance: "0.00",
+      reconciled: true,
+      ledgerLineCount: 9,
+      income: {
+        stream: "income",
+        viewTotal: "1234567.89",
+        ledgerTotal: "1234567.89",
+        difference: "0.00",
+      },
+      expense: {
+        stream: "expense",
+        viewTotal: "987654.32",
+        ledgerTotal: "987654.32",
+        difference: "0.00",
+      },
+    });
+    expect(harness.state.reconcileCalls).toHaveLength(1);
+    expect(harness.state.reconcileCalls[0]).toMatchObject({
+      query: { period: { from: "2026-01-01", to: "2026-01-31" } },
+    });
+    expect(harness.logs).toContain("[FinanceReconciliation][ReconcileRoute][BLOCK_RECONCILE]");
+  });
+
+  test("denies reconciliation without payroll:read before calling the domain service", async () => {
+    const harness = createHarness();
+    harness.state.actor = internalActor({ permissions: ["rate:read"] });
+    const response = await harness.app.request("/api/v1/finance/reconcile", {
+      method: "POST",
+      headers: { ...headers(true), "content-type": "application/json" },
+      body: JSON.stringify({ from: "2026-01-01", to: "2026-01-31" }),
+    });
+    expect(response.status).toBe(403);
+    const body = await json(response);
+    expect((body.error as { code: string }).code).toBe("DOMAINHTTP_POLICY_VIOLATION");
+    expect(harness.state.reconcileCalls).toHaveLength(0);
+  });
+
+  test("rejects a malformed reconciliation period with DOMAINHTTP_INVALID_INPUT", async () => {
+    const harness = createHarness();
+    const response = await harness.app.request("/api/v1/finance/reconcile", {
+      method: "POST",
+      headers: { ...headers(true), "content-type": "application/json" },
+      body: JSON.stringify({ from: "2026-01-01" }),
+    });
+    expect(response.status).toBe(400);
+    const body = await json(response);
+    expect((body.error as { code: string }).code).toBe("DOMAINHTTP_INVALID_INPUT");
+    expect(harness.state.reconcileCalls).toHaveLength(0);
+  });
+
+  test("maps a typed reconciliation mismatch to a 409 diagnostic without extra amounts", async () => {
+    const harness = createHarness();
+    harness.state.reconcileError = new FinanceViewsError(
+      "FINANCEVIEWS_RECONCILIATION_MISMATCH",
+      "income totals do not reconcile to posted ledger movements.",
+      {
+        field: "income",
+        diagnostic: {
+          stream: "income",
+          viewTotal: parseDecimal("1234567.89"),
+          ledgerTotal: parseDecimal("1234567.88"),
+          difference: parseDecimal("0.01"),
+          tolerance: parseDecimal("0.00"),
+        },
+      },
+    );
+    const response = await harness.app.request("/api/v1/finance/reconcile", {
+      method: "POST",
+      headers: { ...headers(true), "content-type": "application/json" },
+      body: JSON.stringify({ from: "2026-01-01", to: "2026-01-31" }),
+    });
+    expect(response.status).toBe(409);
+    const body = await json(response);
+    const error = body.error as {
+      readonly code: string;
+      readonly message: string;
+      readonly field: string;
+      readonly details: readonly { readonly path: string; readonly message: string }[];
+    };
+    expect(error.code).toBe("DOMAINHTTP_VERSION_CONFLICT");
+    expect(error.field).toBe("income");
+    expect(error.details).toEqual([
+      { path: "/viewTotal", message: "1234567.89" },
+      { path: "/ledgerTotal", message: "1234567.88" },
+      { path: "/difference", message: "0.01" },
+      { path: "/tolerance", message: "0.00" },
+    ]);
+    expect(error.message).not.toMatch(/1234567|987654/u);
+    expect(JSON.stringify(body)).not.toContain("987654.32");
+    expect(harness.state.reconcileCalls).toHaveLength(1);
+  });
+
   test("returns validated DTOs for the remaining route groups", async () => {
     const harness = createHarness();
     const auth = headers();
@@ -780,6 +1004,7 @@ describe("M-065 route contract", () => {
       "/api/v1/finance/margin",
       "/api/v1/finance/client-credit",
       "/api/v1/finance/payment-status",
+      "/api/v1/finance/reconcile",
     ]) {
       const response = await harness.app.request(path, {
         method: "POST",
@@ -841,6 +1066,7 @@ describe("M-065 route contract", () => {
       "/api/v1/leave/requests",
       "/api/v1/timesheets",
       "/api/v1/finance/revenue",
+      "/api/v1/finance/reconcile",
       "/api/v1/payroll/cost",
       "/api/v1/reports",
       "/api/v1/reports/query",
@@ -851,6 +1077,668 @@ describe("M-065 route contract", () => {
     ]) {
       expect(paths).toContain(path);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// M-074 directory names
+// ---------------------------------------------------------------------------
+
+const EMPLOYEE_NAME = "Иванов Иван Иванович";
+const CLIENT_NAME = "ООО Ромашка";
+const PROJECT_NAME = "Проект Ромашка";
+
+function directoryPorts(counts: { employees: number; clients: number; projects: number } = {
+  employees: 0,
+  clients: 0,
+  projects: 0,
+}): DirectoryNamePorts {
+  return {
+    employees: {
+      findDisplayNameById: async (id) => {
+        counts.employees += 1;
+        return id === "employee-1" ? EMPLOYEE_NAME : null;
+      },
+    },
+    clients: {
+      findDisplayNameById: async (id) => {
+        counts.clients += 1;
+        return id === "client-1" ? CLIENT_NAME : null;
+      },
+    },
+    projects: {
+      findDisplayNameById: async (id) => {
+        counts.projects += 1;
+        return id === "project-1" ? PROJECT_NAME : null;
+      },
+    },
+  };
+}
+
+interface CostViewFixtureOptions {
+  readonly amount?: string;
+  readonly employeeId?: string | null;
+  readonly projectId?: string | null;
+}
+
+function costViewFixture(options: CostViewFixtureOptions = {}): Record<string, unknown> {
+  const amount = options.amount ?? "200000.50";
+  return {
+    status: "ok",
+    period: {
+      fromDate: "2026-01-01",
+      toDate: "2026-01-31",
+      from: "2026-01-01T00:00:00.000Z",
+      toExclusive: "2026-01-31T21:00:00.000Z",
+      businessTimeZone: "Europe/Moscow",
+    },
+    generatedAt: NOW,
+    groupBy: ["period", "employee"],
+    groups: [
+      {
+        period: "2026-01",
+        employeeId: options.employeeId === undefined ? "employee-1" : options.employeeId,
+        projectId: options.projectId === undefined ? "project-1" : options.projectId,
+        amount: parseDecimal(amount),
+        lineCount: 5,
+      },
+    ],
+    totals: { amount: parseDecimal(amount), lineCount: 5 },
+  };
+}
+
+function revenueViewFixture(): Record<string, unknown> {
+  return {
+    status: "ok",
+    period: {
+      fromDate: "2026-01-01",
+      toDate: "2026-01-31",
+      from: "2026-01-01T00:00:00.000Z",
+      toExclusive: "2026-01-31T21:00:00.000Z",
+      businessTimeZone: "Europe/Moscow",
+    },
+    generatedAt: NOW,
+    groupBy: ["client", "project"],
+    groups: [
+      {
+        period: null,
+        clientId: "client-1",
+        projectId: "project-1",
+        billed: parseDecimal("1000.00"),
+        earned: parseDecimal("900.00"),
+        lineCount: 2,
+      },
+    ],
+    totals: { billed: parseDecimal("1000.00"), earned: parseDecimal("900.00"), lineCount: 2 },
+  };
+}
+
+function clientCreditViewFixture(): Record<string, unknown> {
+  return {
+    status: "ok",
+    period: {
+      fromDate: "2026-01-01",
+      toDate: "2026-01-31",
+      from: "2026-01-01T00:00:00.000Z",
+      toExclusive: "2026-01-31T21:00:00.000Z",
+      businessTimeZone: "Europe/Moscow",
+    },
+    generatedAt: NOW,
+    rows: [
+      {
+        clientId: "client-1",
+        billed: parseDecimal("500.00"),
+        paid: parseDecimal("200.00"),
+        credit: parseDecimal("300.00"),
+        rowCount: 1,
+        unratedRowCount: 0,
+      },
+    ],
+    totals: {
+      billed: parseDecimal("500.00"),
+      paid: parseDecimal("200.00"),
+      credit: parseDecimal("300.00"),
+      rowCount: 1,
+      unratedRowCount: 0,
+    },
+  };
+}
+
+function reportQueryFixture(): Record<string, unknown> {
+  return {
+    status: "ok",
+    availability: "ported",
+    reportId: "client-credit",
+    title: "Кредит по клиентам",
+    sourcePath: "Reports/КредитПоКлиентам/Templates/ОсновнаяСхемаКомпоновкиДанных/Ext/Template.xml",
+    period: {
+      fromDate: "2026-01-01",
+      toDate: "2026-01-31",
+      from: "2026-01-01T00:00:00.000Z",
+      toExclusive: "2026-01-31T21:00:00.000Z",
+      businessTimeZone: "Europe/Moscow",
+    },
+    columns: [
+      { id: "clientId", title: "Клиент", type: "reference", decimals: null, alignment: "left", total: "none" },
+      { id: "employeeId", title: "Сотрудник", type: "reference", decimals: null, alignment: "left", total: "none" },
+      { id: "amount", title: "Сумма", type: "decimal", decimals: 2, alignment: "right", total: "sum" },
+      { id: "note", title: "Примечание", type: "string", decimals: null, alignment: "left", total: "none" },
+    ],
+    groupings: ["clientId"],
+    pivot: null,
+    rows: [
+      {
+        key: ["client-1", "employee-1"],
+        values: {
+          clientId: "client-1",
+          employeeId: "employee-1",
+          amount: "10.00",
+          note: "первая",
+        },
+      },
+      {
+        key: ["client-2", "none"],
+        values: {
+          clientId: "client-2",
+          employeeId: null,
+          amount: "5.00",
+          note: "вторая",
+        },
+      },
+    ],
+    totals: { amount: "15.00" },
+    page: { offset: 0, limit: 100, totalRows: 2, hasMore: false },
+    integrity: { unratedRowCount: 0 },
+    exportDescriptor: null,
+    generatedAt: NOW,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// M-072 administration audit read
+// ---------------------------------------------------------------------------
+
+describe("M-072 admin audit read", () => {
+  test("returns the authorized payload-free page, forwards every bound filter and logs the marker", async () => {
+    const harness = createHarness();
+    harness.state.actor = adminActor();
+    const response = await harness.app.request(
+      "/api/v1/admin/audit?action=job-rerun&outcome=success&targetKind=job-run&targetId=run-1&actorId=admin-1&from=2026-11-01&to=2026-11-30&limit=10&offset=5",
+      { headers: headers() },
+    );
+    expect(response.status).toBe(200);
+    const body = await json(response);
+    expect(body).toEqual({
+      rows: [
+        {
+          id: "audit-1",
+          occurredAt: "2026-11-28T09:30:00.000Z",
+          actorId: "admin-1",
+          action: "job-rerun",
+          outcome: "success",
+          targetKind: "job-run",
+          targetId: "run-1",
+          reasonPresent: true,
+        },
+      ],
+      total: 1,
+      limit: 10,
+      offset: 5,
+    });
+    expect(harness.state.auditCalls).toEqual([
+      {
+        tenantId: "tenant-a",
+        filter: {
+          action: "job-rerun",
+          outcome: "success",
+          targetKind: "job-run",
+          targetId: "run-1",
+          actorId: "admin-1",
+          from: "2026-11-01",
+          to: "2026-11-30",
+          limit: 10,
+          offset: 5,
+        },
+      },
+    ]);
+    expect(harness.logs.some((line) => line.includes("[AdminAuditRead][AuditReadModel][BLOCK_QUERY]"))).toBe(true);
+
+    const serialized = JSON.stringify(body);
+    for (const forbidden of [
+      "hash-secret-value",
+      "token-secret-value",
+      "secret-reason-text",
+      "payload-secret-value",
+      "passwordHash",
+      '"before"',
+      '"after"',
+      '"reason"',
+      "redacted_payload",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+    const rows = body["rows"] as readonly Record<string, unknown>[];
+    expect(Object.keys(rows[0] ?? {}).sort()).toEqual([
+      "action",
+      "actorId",
+      "id",
+      "occurredAt",
+      "outcome",
+      "reasonPresent",
+      "targetId",
+      "targetKind",
+    ]);
+  });
+
+  test("applies the bounded default limit/offset and returns an empty page for an empty trail", async () => {
+    const harness = createHarness({ auditRows: [], auditTotal: 0 });
+    harness.state.actor = adminActor();
+    const response = await harness.app.request("/api/v1/admin/audit", { headers: headers() });
+    expect(response.status).toBe(200);
+    expect(await json(response)).toEqual({ rows: [], total: 0, limit: 50, offset: 0 });
+    expect(harness.state.auditCalls[0]?.filter).toEqual({ limit: 50, offset: 0 });
+  });
+
+  test("denies a non-administrator with a typed 403 before any audit query", async () => {
+    for (const actor of [
+      adminActor({ roles: ["manager"], permissions: ["user:manage"] }),
+      adminActor({ kind: "client", roles: ["client_member"], permissions: ["user:manage"] }),
+    ]) {
+      const harness = createHarness();
+      harness.state.actor = actor;
+      const response = await harness.app.request("/api/v1/admin/audit", { headers: headers() });
+      expect(response.status).toBe(403);
+      const body = await json(response);
+      expect((body.error as { code: string }).code).toBe("DOMAINHTTP_POLICY_VIOLATION");
+      expect((body.error as { message: string }).message).not.toContain("administrator");
+      expect(harness.state.auditCalls).toHaveLength(0);
+    }
+  });
+
+  test("rejects unbounded pagination and an inverted date range before the port is called", async () => {
+    const harness = createHarness();
+    harness.state.actor = adminActor();
+    for (const path of [
+      "/api/v1/admin/audit?limit=500",
+      "/api/v1/admin/audit?limit=0",
+      "/api/v1/admin/audit?offset=-1",
+      "/api/v1/admin/audit?from=2026-12-01&to=2026-11-01",
+      "/api/v1/admin/audit?from=not-a-date",
+    ]) {
+      const response = await harness.app.request(path, { headers: headers() });
+      expect(response.status, path).toBe(400);
+      const body = await json(response);
+      expect((body.error as { code: string }).code).toBe("DOMAINHTTP_INVALID_INPUT");
+    }
+    expect(harness.state.auditCalls).toHaveLength(0);
+  });
+
+  test("toAdminAuditView projects only allowlisted fields and rejects malformed persisted rows", () => {
+    const view = toAdminAuditView(AUDIT_READ_ROW);
+    expect(view).toEqual({
+      id: "audit-1",
+      occurredAt: "2026-11-28T09:30:00.000Z",
+      actorId: "admin-1",
+      action: "job-rerun",
+      outcome: "success",
+      targetKind: "job-run",
+      targetId: "run-1",
+      reasonPresent: true,
+    });
+    expect(
+      Object.keys(view).sort(),
+    ).toEqual([
+      "action",
+      "actorId",
+      "id",
+      "occurredAt",
+      "outcome",
+      "reasonPresent",
+      "targetId",
+      "targetKind",
+    ]);
+    expect(JSON.stringify(view)).not.toContain("secret");
+
+    expect(() => toAdminAuditView({ ...AUDIT_READ_ROW, outcome: "unchanged" })).toThrow(AdminAuditReadError);
+    expect(() => toAdminAuditView({ ...AUDIT_READ_ROW, occurred_at: "never" })).toThrow(AdminAuditReadError);
+  });
+
+  test("createAuditReadModel enforces caps and maps snapshot-presence booleans only", async () => {
+    const calls: Array<{ readonly tenantId: string; readonly filter: AdminAuditReadFilter }> = [];
+    const readModel = createAuditReadModel({
+      list: async (input) => {
+        calls.push(input);
+        return {
+          rows: [
+            { ...AUDIT_READ_ROW, reason_present: false },
+            { ...AUDIT_READ_ROW, id: "audit-2", outcome: "denied", target_id: null },
+          ],
+          total: 2,
+        };
+      },
+    });
+    await expect(
+      readModel.list({
+        tenantId: "tenant-a",
+        filter: {
+          action: "  job-rerun  ",
+          from: "2026-11-01",
+          to: "2026-11-30",
+          limit: 25,
+          offset: 25,
+        },
+      }),
+    ).resolves.toEqual({
+      rows: [
+        {
+          id: "audit-1",
+          occurredAt: "2026-11-28T09:30:00.000Z",
+          actorId: "admin-1",
+          action: "job-rerun",
+          outcome: "success",
+          targetKind: "job-run",
+          targetId: "run-1",
+          reasonPresent: false,
+        },
+        {
+          id: "audit-2",
+          occurredAt: "2026-11-28T09:30:00.000Z",
+          actorId: "admin-1",
+          action: "job-rerun",
+          outcome: "denied",
+          targetKind: "job-run",
+          targetId: null,
+          reasonPresent: true,
+        },
+      ],
+      total: 2,
+      limit: 25,
+      offset: 25,
+    });
+    expect(calls[0]?.filter.action).toBe("job-rerun");
+
+    await expect(
+      readModel.list({ tenantId: "tenant-a", filter: { limit: 0, offset: 0 } }),
+    ).rejects.toMatchObject({ code: "ADMINAUDITREAD_INVALID_INPUT" });
+    await expect(
+      readModel.list({
+        tenantId: "tenant-a",
+        filter: { from: "2026-12-01", to: "2026-11-01", limit: 25, offset: 0 },
+      }),
+    ).rejects.toMatchObject({ code: "ADMINAUDITREAD_INVALID_INPUT" });
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("M-074 directory name resolver", () => {
+  test("resolves found employee, client and project names", async () => {
+    const resolver = createDirectoryNameResolver({ directories: directoryPorts() });
+    expect(await resolver.resolve("employee", "employee-1")).toBe(EMPLOYEE_NAME);
+    expect(await resolver.resolve("client", "client-1")).toBe(CLIENT_NAME);
+    expect(await resolver.resolve("project", "project-1")).toBe(PROJECT_NAME);
+  });
+
+  test("returns null for a missing port, an unknown row, a blank id and a failing port", async () => {
+    const missingPort = createDirectoryNameResolver({
+      directories: { employees: directoryPorts().employees },
+    });
+    expect(await missingPort.resolve("client", "client-1")).toBeNull();
+
+    const unknown = createDirectoryNameResolver({ directories: directoryPorts() });
+    expect(await unknown.resolve("employee", "employee-404")).toBeNull();
+    expect(await unknown.resolve("employee", "")).toBeNull();
+    expect(await unknown.resolve("employee", null)).toBeNull();
+
+    const failing = createDirectoryNameResolver({
+      directories: {
+        employees: {
+          findDisplayNameById: async () => {
+            throw new Error("directory unavailable");
+          },
+        },
+      },
+    });
+    expect(await failing.resolve("employee", "employee-1")).toBeNull();
+  });
+
+  test("memoizes one lookup per distinct kind:id and reports payload-free counters", async () => {
+    const counts = { employees: 0, clients: 0, projects: 0 };
+    const logs: string[] = [];
+    const resolver = createDirectoryNameResolver({
+      directories: directoryPorts(counts),
+      logger: { info: (message) => logs.push(message) },
+    });
+
+    expect(await resolver.resolve("employee", "employee-1")).toBe(EMPLOYEE_NAME);
+    expect(await resolver.resolve("employee", "employee-1")).toBe(EMPLOYEE_NAME);
+    expect(await resolver.resolve("client", "client-1")).toBe(CLIENT_NAME);
+    expect(counts.employees).toBe(1);
+    expect(counts.clients).toBe(1);
+
+    expect(resolver.stats()).toEqual({
+      lookups: 2,
+      distinctIds: 2,
+      cacheHits: 1,
+      resolved: 2,
+      missing: 0,
+      unavailable: 0,
+    });
+
+    resolver.report();
+    resolver.report();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain(DIRECTORY_NAME_LOG_MARKER);
+    expect(logs[0]).not.toContain("employee-1");
+    expect(logs[0]).not.toContain(EMPLOYEE_NAME);
+  });
+
+  test("adds names without touching amounts, totals or ordering", async () => {
+    const resolver = createDirectoryNameResolver({ directories: directoryPorts() });
+    const rows = [
+      { employeeId: "employee-1", amount: "10.00", lineCount: 1 },
+      { employeeId: "employee-404", amount: "5.00", lineCount: 1 },
+    ];
+    const decorated = await withDirectoryNames(
+      rows,
+      [{ idField: "employeeId", nameField: "employeeName", kind: "employee" }],
+      resolver,
+    );
+    expect(decorated.map((row) => row.employeeName)).toEqual([EMPLOYEE_NAME, null]);
+    expect(decorated.map((row) => row.amount)).toEqual(["10.00", "5.00"]);
+    expect(decorated.map((row) => row.lineCount)).toEqual([1, 1]);
+  });
+
+  test("enriches only known report reference columns that carry a raw id", async () => {
+    const resolver = createDirectoryNameResolver({ directories: directoryPorts() });
+    const rows = [
+      {
+        key: ["a"],
+        values: {
+          clientId: "client-1",
+          employeeId: "employee-1",
+          projectId: null,
+          note: "x",
+        },
+      },
+      { key: ["b"], values: { clientId: "client-2", note: "y" } },
+    ];
+    const decorated = await withReportDirectoryNames(
+      rows,
+      ["clientId", "employeeId", "projectId", "note"],
+      resolver,
+    );
+    const expectedFirst: Record<string, unknown> = {
+      clientId: "client-1",
+      employeeId: "employee-1",
+      projectId: null,
+      clientIdName: CLIENT_NAME,
+      employeeIdName: EMPLOYEE_NAME,
+      note: "x",
+    };
+    expect(decorated[0]?.values as Record<string, unknown> | undefined).toEqual(expectedFirst);
+    const expectedSecond: Record<string, unknown> = {
+      clientId: "client-2",
+      clientIdName: null,
+      note: "y",
+    };
+    expect(decorated[1]?.values as Record<string, unknown> | undefined).toEqual(expectedSecond);
+    expect(decorated.map((row) => row.key)).toEqual([["a"], ["b"]]);
+  });
+
+  test("throws the typed invalid-input error for a malformed row list", async () => {
+    const resolver = createDirectoryNameResolver({ directories: directoryPorts() });
+    await expect(
+      withDirectoryNames(null as never, [], resolver),
+    ).rejects.toBeInstanceOf(DirectoryNamesProjectionError);
+  });
+});
+
+describe("M-074 route projection", () => {
+  test("finance cost and payroll cost add employee/project names and keep exact totals", async () => {
+    const harness = createHarness({
+      directories: directoryPorts(),
+      finance: {
+        queries: { cost: async () => costViewFixture() },
+      },
+    });
+    const cost = await harness.app.request("/api/v1/finance/cost", {
+      method: "POST",
+      headers: { ...headers(true), "idempotency-key": "idem-cost-names", "content-type": "application/json" },
+      body: JSON.stringify({ from: "2026-01-01", to: "2026-01-31" }),
+    });
+    expect(cost.status).toBe(200);
+    const costBody = await json(cost);
+    expect(costBody.totals).toEqual({ amount: "200000.50", lineCount: 5 });
+    const costGroup = (costBody.groups as Record<string, unknown>[])[0]!;
+    expect(costGroup.amount).toBe("200000.50");
+    expect(costGroup.employeeName).toBe(EMPLOYEE_NAME);
+    expect(costGroup.projectName).toBe(PROJECT_NAME);
+
+    const payroll = await harness.app.request(
+      "/api/v1/payroll/cost?from=2026-01-01&to=2026-01-31",
+      { headers: headers() },
+    );
+    expect(payroll.status).toBe(200);
+    const payrollBody = await json(payroll);
+    expect(payrollBody.totals).toEqual({ amount: "200000.50", lineCount: 5 });
+    const payrollGroup = (payrollBody.groups as Record<string, unknown>[])[0]!;
+    expect(payrollGroup.employeeId).toBe("employee-1");
+    expect(payrollGroup.employeeName).toBe(EMPLOYEE_NAME);
+    expect(payrollGroup.projectName).toBe(PROJECT_NAME);
+    expect(harness.logs.some((line) => line.includes(DIRECTORY_NAME_LOG_MARKER))).toBe(true);
+  });
+
+  test("finance revenue and client credit add client/project names with unchanged totals", async () => {
+    const harness = createHarness({
+      directories: directoryPorts(),
+      finance: {
+        queries: { revenue: async () => revenueViewFixture() },
+        clientCredit: { clientCredit: async () => clientCreditViewFixture() },
+      },
+    });
+    const revenue = await harness.app.request("/api/v1/finance/revenue", {
+      method: "POST",
+      headers: { ...headers(true), "idempotency-key": "idem-revenue-names", "content-type": "application/json" },
+      body: JSON.stringify({ from: "2026-01-01", to: "2026-01-31", groupBy: ["client", "project"] }),
+    });
+    expect(revenue.status).toBe(200);
+    const revenueBody = await json(revenue);
+    expect(revenueBody.totals).toEqual({ billed: "1000.00", earned: "900.00", lineCount: 2 });
+    const revenueGroup = (revenueBody.groups as Record<string, unknown>[])[0]!;
+    expect(revenueGroup.clientName).toBe(CLIENT_NAME);
+    expect(revenueGroup.projectName).toBe(PROJECT_NAME);
+    expect(revenueGroup.billed).toBe("1000.00");
+
+    const credit = await harness.app.request("/api/v1/finance/client-credit", {
+      method: "POST",
+      headers: { ...headers(true), "idempotency-key": "idem-credit-names", "content-type": "application/json" },
+      body: JSON.stringify({ from: "2026-01-01", to: "2026-01-31" }),
+    });
+    expect(credit.status).toBe(200);
+    const creditBody = await json(credit);
+    expect(creditBody.totals).toEqual({
+      billed: "500.00",
+      paid: "200.00",
+      credit: "300.00",
+      rowCount: 1,
+      unratedRowCount: 0,
+    });
+    const creditRow = (creditBody.rows as Record<string, unknown>[])[0]!;
+    expect(creditRow.clientId).toBe("client-1");
+    expect(creditRow.clientName).toBe(CLIENT_NAME);
+  });
+
+  test("report query rows gain <id>Name values while columns, keys and totals stay exact", async () => {
+    const harness = createHarness({
+      directories: directoryPorts(),
+      reporting: { queries: { execute: async () => reportQueryFixture() } },
+    });
+    const response = await harness.app.request("/api/v1/reports/query", {
+      method: "POST",
+      headers: { ...headers(true), "idempotency-key": "idem-report-names", "content-type": "application/json" },
+      body: JSON.stringify({ reportId: "client-credit" }),
+    });
+    expect(response.status).toBe(200);
+    const body = await json(response);
+    expect(body.totals).toEqual({ amount: "15.00" });
+    expect((body.columns as Record<string, unknown>[]).map((column) => column["id"])).toEqual([
+      "clientId",
+      "employeeId",
+      "amount",
+      "note",
+    ]);
+    const rows = body.rows as Array<{ key: string[]; values: Record<string, unknown> }>;
+    expect(rows[0]?.key).toEqual(["client-1", "employee-1"]);
+    expect(rows[0]?.values).toEqual({
+      clientId: "client-1",
+      employeeId: "employee-1",
+      amount: "10.00",
+      note: "первая",
+      clientIdName: CLIENT_NAME,
+      employeeIdName: EMPLOYEE_NAME,
+    });
+    expect(rows[1]?.values).toEqual({
+      clientId: "client-2",
+      employeeId: null,
+      amount: "5.00",
+      note: "вторая",
+      clientIdName: null,
+    });
+  });
+
+  test("an absent directory port keeps responses valid with null names", async () => {
+    const harness = createHarness({
+      finance: { queries: { cost: async () => costViewFixture() } },
+    });
+    const response = await harness.app.request(
+      "/api/v1/payroll/cost?from=2026-01-01&to=2026-01-31",
+      { headers: headers() },
+    );
+    expect(response.status).toBe(200);
+    const body = await json(response);
+    expect(body.totals).toEqual({ amount: "200000.50", lineCount: 5 });
+    const group = (body.groups as Record<string, unknown>[])[0]!;
+    expect(group.employeeId).toBe("employee-1");
+    expect(group.employeeName).toBeNull();
+    expect(group.projectName).toBeNull();
+  });
+
+  test("a missing directory row yields a null name, never an invented label", async () => {
+    const harness = createHarness({
+      directories: directoryPorts(),
+      finance: {
+        queries: { cost: async () => costViewFixture({ employeeId: "employee-404" }) },
+      },
+    });
+    const response = await harness.app.request(
+      "/api/v1/payroll/cost?from=2026-01-01&to=2026-01-31",
+      { headers: headers() },
+    );
+    expect(response.status).toBe(200);
+    const body = await json(response);
+    const group = (body.groups as Record<string, unknown>[])[0]!;
+    expect(group.employeeId).toBe("employee-404");
+    expect(group.employeeName).toBeNull();
   });
 });
 

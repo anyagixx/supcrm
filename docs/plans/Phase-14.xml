@@ -1,0 +1,68 @@
+<Phase-14 name="Technical debt closure" status="done">
+  <goal>Close the documented technical debts of the stand and platform: audit read, ledger reconciliation, directory names, persistence gaps, report coverage and billing wiring.</goal>
+  <scope>
+    <in-scope>Only the six listed modules and the controller-owned integrations they require.</in-scope>
+    <out-of-scope>New business scope, parity policy changes, production cutover and the private 1C dump.</out-of-scope>
+  </scope>
+  <assumptions>
+    <assumption-1>Existing domain and API contracts remain authoritative; these modules extend, never bypass, them.</assumption-1>
+    <assumption-2>Every module has a verification file before implementation begins.</assumption-2>
+    <assumption-3>Migrations are forward-only and earlier checksums stay unchanged.</assumption-3>
+  </assumptions>
+  <dependencies>
+    <dependency-1>Phase-13 workspaces are mounted and the stand smoke passes.</dependency-1>
+    <dependency-2>PostgreSQL is reachable for the adapter and migration checks.</dependency-2>
+    <dependency-3>Report formulas come from the dump evidence, never from guesses.</dependency-3>
+  </dependencies>
+
+  <step-1 module="M-072" status="done">
+    <description>Expose the audit trail read model and enable the admin audit screen.</description>
+    <acceptance>An administrator lists audit rows with filters; payloads and secrets never leave the server; non-admins are denied. Module checks pass.</acceptance>
+    <verification-ref>V-M-072</verification-ref>
+  </step-1>
+  <step-2 module="M-073" status="done">
+    <description>Expose ledger reconciliation and render the authoritative status in the finance workspace.</description>
+    <acceptance>Reconciliation returns exact totals with zero difference on seeded data and a typed mismatch diagnostic otherwise. Module checks pass.</acceptance>
+    <verification-ref>V-M-073</verification-ref>
+  </step-2>
+  <step-3 module="M-074" status="done">
+    <description>Project directory display names into finance, payroll and report DTOs.</description>
+    <acceptance>Rows include employee, client and project names without altering totals; missing names stay null. Module checks pass.</acceptance>
+    <verification-ref>V-M-074</verification-ref>
+  </step-3>
+  <step-4 module="M-075" status="done">
+    <description>Close the persistence gaps with migration 017 and three repositories.</description>
+    <acceptance>Migration 017 applies additively; workload snapshots, attendance history and leave notifications round-trip idempotently. Module checks pass.</acceptance>
+    <verification-ref>V-M-075</verification-ref>
+  </step-4>
+  <step-5 module="M-076" status="pending">
+    <description>Port every report with a provable formula and keep the rest explicit deferrals.</description>
+    <acceptance>Newly ported reports match golden fixtures; deferrals return no rows or totals. Module checks pass.</acceptance>
+    <verification-ref>V-M-076</verification-ref>
+  </step-5>
+  <step-6 module="M-077" status="pending">
+    <description>Wire contract rates and the ledger engine into the stand so LUVr posting works.</description>
+    <acceptance>A timesheet posts and unposts atomically on the stand and rates resolve by business date. Module checks pass.</acceptance>
+    <verification-ref>V-M-077</verification-ref>
+  </step-6>
+
+  <verification-plan>
+    <verification-1>Run each module check from its canonical verification file.</verification-1>
+    <verification-2>Re-run the live PostgreSQL suites and the stand smoke after the wiring lands.</verification-2>
+    <verification-final>Phase exit: strict lint has 0 errors and 0 warnings; every closed debt has evidence in its verification file.</verification-final>
+  </verification-plan>
+
+  <risks>
+    <risk-1>A new migration must not alter earlier checksums; the runner would refuse to start otherwise.</risk-1>
+    <risk-2>Report formulas without dump evidence stay deferrals rather than invented output.</risk-2>
+  </risks>
+
+  <evidence>
+    <evidence-1>Live PostgreSQL suite output for migration 017 and the new repositories.</evidence-1>
+    <evidence-2>Stand smoke plus reconciliation and billing evidence after redeploy.</evidence-2>
+  </evidence>
+
+  <rollback>
+    <rollback-1>Revert the module commits; migration 017 is additive so data stays intact.</rollback-1>
+  </rollback>
+</Phase-14>

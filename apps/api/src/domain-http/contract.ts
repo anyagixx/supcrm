@@ -10,6 +10,7 @@
 // DomainServices -> already-composed service bundle handed to route modules
 // DomainHttpAuthPort -> M-007-owned session verification seam (read + CSRF mutation)
 // DomainHttpInsightsPort/DomainHttpClientSupportPort -> optional display/comment/crosswalk seams
+// DomainHttpDirectoryPorts -> optional employee/client/project display-name read seams (M-074)
 // createDomainHttpContext -> validates and freezes the service bundle, composing factory output exactly once
 // toServiceActor -> projects an M-003 IdentityActor into each domain module's structural actor shape
 // END_MODULE_MAP
@@ -19,6 +20,7 @@
 // - Compose each injected factory lazily exactly once and freeze the resulting service bundle.
 // - Project the request-fresh M-003 actor into the shared domain actor shape with the optional employee crosswalk.
 // - Keep optional display/comment/crosswalk seams explicit rather than inventing data.
+// - M-074: accept optional employee/client/project directory ports; absence is valid and resolves names to null.
 // END_CHANGE_SUMMARY
 
 import type { IdentityActor } from "@sup/domain/identity";
@@ -33,7 +35,7 @@ import type { TimeSheetBilling, TimeSheetBillingActor } from "@sup/domain/billin
 import type { FinanceViews, FinanceActor } from "@sup/domain/finance-views";
 import type { ReportingAnalytics, ReportingActor } from "@sup/domain/reporting";
 import type { AdminConsoleApi } from "../admin/index";
-import type { ClientComment, ClientTaskSystemOption, KpiReading } from "./dto";
+import type { ClientComment, ClientTaskSystemOption, DirectoryNamePorts, KpiReading } from "./dto";
 
 export interface DomainServiceFactories {
   readonly tasks: () => TaskManagement;
@@ -108,7 +110,12 @@ export interface CreateDomainHttpContextOptions {
   readonly auth: DomainHttpAuthPort;
   readonly insights?: DomainHttpInsightsPort;
   readonly clientSupport?: DomainHttpClientSupportPort;
+  /** Optional M-074 name lookups; an absent port keeps the response valid with null names. */
+  readonly directories?: DomainHttpDirectoryPorts;
 }
+
+/** Optional display-name seams owned by the composition root; each one may be absent. */
+export type DomainHttpDirectoryPorts = DirectoryNamePorts;
 
 const SERVICE_KEYS = Object.freeze([
   "tasks",
@@ -164,6 +171,23 @@ function resolveServices(options: CreateDomainHttpContextOptions): DomainService
   return Object.freeze(composed) as unknown as DomainServices;
 }
 
+const DIRECTORY_PORT_KEYS = Object.freeze(["employees", "clients", "projects"] as const);
+
+function resolveDirectoryPorts(value: unknown): DomainHttpDirectoryPorts {
+  const record = requireRecord(value, "directories");
+  const ports: Record<string, unknown> = {};
+  for (const key of DIRECTORY_PORT_KEYS) {
+    const port = record[key];
+    if (port === undefined) continue;
+    const portRecord = requireRecord(port, `directories.${key}`);
+    if (typeof portRecord["findDisplayNameById"] !== "function") {
+      throw new TypeError(`directories.${key} must provide findDisplayNameById().`);
+    }
+    ports[key] = portRecord;
+  }
+  return Object.freeze(ports) as unknown as DomainHttpDirectoryPorts;
+}
+
 // START_CONTRACT: createDomainHttpContext
 // INPUTS: Already-composed services or composition-root factories plus the M-007 auth seam and optional display ports.
 // OUTPUTS: A frozen bundle; factories execute exactly once and route modules only see composed services.
@@ -191,6 +215,9 @@ export function createDomainHttpContext(
             "clientSupport",
           ) as unknown as DomainHttpClientSupportPort,
         }),
+    ...(record.directories === undefined
+      ? {}
+      : { directories: resolveDirectoryPorts(record.directories) }),
   });
 }
 
@@ -199,6 +226,7 @@ export interface DomainHttpContext {
   readonly auth: DomainHttpAuthPort;
   readonly insights?: DomainHttpInsightsPort;
   readonly clientSupport?: DomainHttpClientSupportPort;
+  readonly directories?: DomainHttpDirectoryPorts;
 }
 
 // START_CONTRACT: toServiceActor

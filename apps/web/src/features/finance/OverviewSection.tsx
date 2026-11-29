@@ -1,11 +1,12 @@
 /**
- * Finance overview for M-070: exact revenue/cost/margin cards plus the explicit reconciliation
- * status derived from the margin view's unmatched-task flag (no client-side money arithmetic).
+ * Finance overview for M-070/M-073: exact revenue/cost/margin cards plus the authoritative
+ * reconciliation panel over the M-033/M-030 ledger result (no derived margin proxy and no
+ * client-side money arithmetic).
  */
 import { useQuery } from "@tanstack/react-query";
 import type { FinanceApi, FinancePeriod } from "./api";
 import { FinanceErrorState, FinanceStatus } from "./AsyncState";
-import { formatCount, formatMoney, resolveReconciliationStatus } from "./model";
+import { formatCount, formatMoney, resolveReconciliationPanel } from "./model";
 
 export interface OverviewSectionProps {
   readonly api: FinanceApi;
@@ -13,6 +14,23 @@ export interface OverviewSectionProps {
 }
 
 const OVERVIEW_ERROR = "Не удалось загрузить финансовые показатели.";
+const RECONCILE_ERROR = "Сверка с реестром M-030 не выполнена.";
+
+interface AmountRow {
+  readonly label: string;
+  readonly amount: string;
+}
+
+function streamRows(
+  label: "Доходы" | "Расходы",
+  stream: { readonly viewTotal: string; readonly ledgerTotal: string; readonly difference: string },
+): readonly AmountRow[] {
+  return [
+    { label: `${label} · представление`, amount: stream.viewTotal },
+    { label: `${label} · реестр M-030`, amount: stream.ledgerTotal },
+    { label: `${label} · разница`, amount: stream.difference },
+  ];
+}
 
 // START_CONTRACT: OverviewSection
 export function OverviewSection({ api, period }: OverviewSectionProps) {
@@ -28,20 +46,27 @@ export function OverviewSection({ api, period }: OverviewSectionProps) {
     queryKey: ["finance", "margin", period.from, period.to],
     queryFn: () => api.financeMargin({ from: period.from, to: period.to, groupBy: ["period"] }),
   });
+  const reconcile = useQuery({
+    queryKey: ["finance", "reconcile", period.from, period.to],
+    queryFn: () => api.reconcile(period),
+  });
 
   const loading = revenue.isPending || cost.isPending || margin.isPending;
   const failed = revenue.isError || cost.isError || margin.isError;
-  const reconciliation = resolveReconciliationStatus({
-    loading,
-    failed,
-    status: margin.data?.status,
-    unmatchedTaskCount: margin.data?.unmatchedTaskCount,
+  const reconciliation = resolveReconciliationPanel({
+    pending: reconcile.isPending,
+    error: reconcile.isError ? reconcile.error : null,
+    view: reconcile.data,
   });
 
   function retryAll() {
     void revenue.refetch();
     void cost.refetch();
     void margin.refetch();
+  }
+
+  function retryReconcile() {
+    void reconcile.refetch();
   }
 
   const cards: readonly {
@@ -75,6 +100,22 @@ export function OverviewSection({ api, period }: OverviewSectionProps) {
       hint: `Строк: ${formatCount(margin.data?.totals.lineCount ?? 0)}`,
     },
   ];
+
+  const authoritativeRows: readonly AmountRow[] =
+    reconcile.data === undefined
+      ? []
+      : [
+          ...streamRows("Доходы", reconcile.data.income),
+          ...streamRows("Расходы", reconcile.data.expense),
+        ];
+
+  const diagnosticRows: readonly AmountRow[] =
+    reconciliation.diagnostic === null
+      ? []
+      : streamRows(
+          reconciliation.diagnostic.stream === "income" ? "Доходы" : "Расходы",
+          reconciliation.diagnostic,
+        );
 
   return (
     <section className="sup-finance__section" aria-labelledby="finance-overview-title">
@@ -114,6 +155,40 @@ export function OverviewSection({ api, period }: OverviewSectionProps) {
           {reconciliation.label}
         </p>
         <p className="sup-finance__reconcile-detail">{reconciliation.detail}</p>
+
+        {authoritativeRows.length === 0 ? null : (
+          <dl className="sup-finance__reconcile-diagnostic" aria-label="Сверка с реестром M-030">
+            {authoritativeRows.map((row) => (
+              <div key={row.label} className="sup-finance__reconcile-row">
+                <dt>{row.label}</dt>
+                <dd>{formatMoney(row.amount)}</dd>
+              </div>
+            ))}
+            <div className="sup-finance__reconcile-row">
+              <dt>Строк реестра</dt>
+              <dd>{formatCount(reconcile.data?.ledgerLineCount ?? 0)}</dd>
+            </div>
+          </dl>
+        )}
+
+        {diagnosticRows.length === 0 ? null : (
+          <dl className="sup-finance__reconcile-diagnostic" aria-label="Диагностика расхождения">
+            {diagnosticRows.map((row) => (
+              <div key={row.label} className="sup-finance__reconcile-row">
+                <dt>{row.label}</dt>
+                <dd>{formatMoney(row.amount)}</dd>
+              </div>
+            ))}
+            <div className="sup-finance__reconcile-row">
+              <dt>Допуск</dt>
+              <dd>{formatMoney(reconciliation.diagnostic?.tolerance)}</dd>
+            </div>
+          </dl>
+        )}
+
+        {reconciliation.retryable ? (
+          <FinanceErrorState message={RECONCILE_ERROR} onRetry={retryReconcile} />
+        ) : null}
       </section>
     </section>
   );

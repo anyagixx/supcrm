@@ -22,12 +22,15 @@
 // createReleaseReferencePorts -> M-025 system/task/RFC/project/reference ports
 // createTimeTrackingReferencePorts -> M-026 task/employee/client/project/release ports
 // createLeaveReferencePorts -> M-028 employee/calendar/work-time/delivery ports
-// createBillingReferencePorts -> M-031 client/project/task/rate/ledger ports and the documented refusals
+// createBillingReferencePorts -> M-031 client/project/task/calendar ports (rates and ledger moved to composition)
 // createEmptyWorkloadSnapshots/createEmptyLeaveNotifications -> typed fail-closed repositories for deferred tables
 // DemoStandCompositionError -> DEMOSTAND_PRECONDITION_FAILED refusal for unimplemented adapters
 // END_MODULE_MAP
 
 // START_CHANGE_SUMMARY
+// 2026-11-29 | M-077 removed the fail-closed billing rate stub.
+// - The M-031 rate port now lives in ./composition over the M-061 client-hour-rate resolver, so this module only keeps
+//   the client/project/task/calendar reference reads it already owned.
 // 2026-11-29 | M-067 stand reference-port completion.
 // - Add SQL-backed M-022 ports for systems (manager/executor roles), RFCs, projects, clients, employees,
 //   client employees and the database/user reference kinds; call/work-type have no M-060 table and stay accepted with
@@ -122,7 +125,6 @@ import type {
 import type {
   BillingClientRecord,
   BillingProjectRecord,
-  BillingRateResolution,
   BillingTaskRecord,
 } from "@sup/domain/billing";
 import type {
@@ -471,13 +473,6 @@ export interface BillingReferencePorts {
   readonly tasks: {
     readonly findById: (tenantId: string, taskId: string) => Promise<BillingTaskRecord | null>;
   };
-  readonly rates: {
-    readonly resolveClientRate: (query: {
-      readonly tenantId: string;
-      readonly clientId: string;
-      readonly businessDate: string;
-    }) => Promise<BillingRateResolution>;
-  };
   readonly calendar: {
     readonly isWorkingDay: (tenantId: string, date: string) => Promise<boolean>;
     readonly listBillableDates: (
@@ -565,21 +560,6 @@ export function createBillingReferencePorts(sql: StandSql): BillingReferencePort
           deleted: boolean(row["is_deleted"]),
         });
       },
-    }),
-    rates: Object.freeze({
-      // M-013 resolves contract rates through RateResolver, not this M-031 port shape; no adapter exists yet, so the
-      // billing module reports NO_EFFECTIVE_RATE rather than inventing a hourly price.
-      resolveClientRate: async (query: {
-        readonly tenantId: string;
-        readonly clientId: string;
-        readonly businessDate: string;
-      }): Promise<BillingRateResolution> =>
-        Object.freeze({
-          found: false as const,
-          clientId: query.clientId,
-          businessDate: query.businessDate,
-          reason: "NO_EFFECTIVE_RATE" as const,
-        }),
     }),
     calendar: Object.freeze({
       isWorkingDay: async (tenantId: string, date: string) => {
