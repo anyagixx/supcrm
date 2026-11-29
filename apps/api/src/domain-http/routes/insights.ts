@@ -38,6 +38,22 @@ function requirePayrollRead(actor: DomainHttpActor): void {
   }
 }
 
+/**
+ * M-033 expects a nested period (`period.from/to`); the documented HTTP body is flat (`from`/`to`).
+ * Wrap it here so the wire contract stays stable for clients.
+ */
+function financeQueryBody(body: unknown): unknown {
+  const record = (body ?? {}) as Record<string, unknown>;
+  const from = record["from"];
+  const to = record["to"];
+  if (typeof from !== "string" || typeof to !== "string") return record;
+  const nested: Record<string, unknown> = { period: { from, to } };
+  for (const key of ["groupBy", "clientId", "projectId", "employeeId", "includeZero", "statuses"]) {
+    if (record[key] !== undefined) nested[key] = record[key];
+  }
+  return nested;
+}
+
 function insightSpecs(context: DomainHttpContext): readonly DomainRouteSpec[] {
   return [
     {
@@ -50,7 +66,7 @@ function insightSpecs(context: DomainHttpContext): readonly DomainRouteSpec[] {
         jsonSafe(
           await context.services.finance.queries.revenue(
             financeActor(input.actor),
-            input.body as never,
+            financeQueryBody(input.body) as never,
           ),
         ),
     },
@@ -64,7 +80,7 @@ function insightSpecs(context: DomainHttpContext): readonly DomainRouteSpec[] {
         jsonSafe(
           await context.services.finance.queries.cost(
             financeActor(input.actor),
-            input.body as never,
+            financeQueryBody(input.body) as never,
           ),
         ),
     },
@@ -78,7 +94,7 @@ function insightSpecs(context: DomainHttpContext): readonly DomainRouteSpec[] {
         jsonSafe(
           await context.services.finance.margin.calculateMargin(
             financeActor(input.actor),
-            input.body as never,
+            financeQueryBody(input.body) as never,
           ),
         ),
     },
@@ -92,7 +108,7 @@ function insightSpecs(context: DomainHttpContext): readonly DomainRouteSpec[] {
         jsonSafe(
           await context.services.finance.clientCredit.clientCredit(
             financeActor(input.actor),
-            input.body as never,
+            financeQueryBody(input.body) as never,
           ),
         ),
     },
@@ -106,7 +122,7 @@ function insightSpecs(context: DomainHttpContext): readonly DomainRouteSpec[] {
         jsonSafe(
           await context.services.finance.paymentStatus.byStatus(
             financeActor(input.actor),
-            input.body as never,
+            financeQueryBody(input.body) as never,
           ),
         ),
     },

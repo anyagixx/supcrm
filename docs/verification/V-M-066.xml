@@ -9,7 +9,7 @@
   </module-checks>
 
   <scenarios>
-    <scenario-1 kind="success">Each role lands on its permitted workspace and forbidden deep links are denied.</scenario-1>
+    <scenario-1 kind="success">Each role lands on a mounted workspace (no route renders the unavailable placeholder) and forbidden deep links are denied.</scenario-1>
     <scenario-2 kind="failure">A client route never receives payroll, rate or internal comment payloads.</scenario-2>
     <scenario-3 kind="side-effect">A transition saved through the HTTP adapter refreshes the mounted workbench state.</scenario-3>
   </scenarios>

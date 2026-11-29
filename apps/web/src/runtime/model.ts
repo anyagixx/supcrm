@@ -1,7 +1,7 @@
 // START_MODULE_CONTRACT (PURPOSE, SCOPE, DEPENDS, LINKS)
 // PURPOSE: Define the browser-safe M-066 runtime vocabulary: session seam, audit markers, adapter bundle and route mounts.
 // SCOPE: Types/constants only — no transport, storage, React state or feature implementation.
-// DEPENDS: M-008 public shell DTO/route types and the fixed M-050/M-051/M-052 API interfaces (type-only).
+// DEPENDS: M-008 public shell DTO/route types and the fixed M-050/M-051/M-052/M-068/M-069/M-070/M-071 API interfaces (type-only).
 // LINKS: docs/modules/M-066.xml; docs/verification/V-M-066.xml
 // INVARIANTS: Audit events carry a fixed marker and outcome only; sessions carry opaque tokens and never credentials.
 // END_MODULE_CONTRACT
@@ -9,7 +9,7 @@
 // START_MODULE_MAP
 // RuntimeTokens/RuntimeSession/RuntimeSessionSnapshot -> injected token + CSRF provider seam
 // RUNTIME_AUDIT_MARKERS/RuntimeAuditEvent -> the two V-M-066 markers and payload-free outcomes
-// RuntimeAdapters -> WorkbenchApi + EntityApi + ClientPortalApi bound to the domain HTTP transport
+// RuntimeAdapters -> Workbench/Entity/ClientPortal/Projects/ServiceDesk/Finance/Admin APIs bound to the domain HTTP transport
 // RuntimeRoute/RuntimeRouteContext -> typed route mount table used by RuntimeRoutes
 // RuntimeLoginInput/IssuedRuntimeSession/RuntimeLoginClient -> pre-auth login exchange vocabulary
 // END_MODULE_MAP
@@ -19,6 +19,7 @@
 // - Add the fixed V-M-066 audit markers/outcomes; events never carry actor, route, token or payload data.
 // - Add the typed route catalogue contract and adapter bundle shared by the wiring and the React component.
 // - Add the login exchange vocabulary for POST /api/v1/session/login; the password only travels in the request body.
+// - Extend the adapter bundle and mount kinds with the M-068/M-069/M-070/M-071 workspaces mounted by M-066.
 // END_CHANGE_SUMMARY
 
 import type { ReactNode } from "react";
@@ -28,9 +29,13 @@ import type {
   IdentityPermission,
   RouteAudience,
 } from "../shell/index";
+import type { AdminApi } from "../features/admin/index";
 import type { ClientPortalApi } from "../features/client-portal/index";
 import type { WorkbenchApi } from "../features/dashboard/index";
 import type { EntityApi } from "../features/editors/index";
+import type { FinanceApi } from "../features/finance/index";
+import type { ProjectsApi } from "../features/projects/index";
+import type { ServiceDeskApi } from "../features/support-desk/index";
 
 /** Opaque session credentials. They are never rendered, logged, audited or stored outside the injected seam. */
 export interface RuntimeTokens {
@@ -88,14 +93,26 @@ export interface RuntimeAuditEvent {
 
 export type RuntimeAuditHandler = (event: RuntimeAuditEvent) => void;
 
-/** The three feature API boundaries the runtime binds to one HTTP transport. */
+/** The seven feature API boundaries the runtime binds to one HTTP transport. */
 export interface RuntimeAdapters {
   readonly workbench: WorkbenchApi;
   readonly entity: EntityApi;
   readonly clientPortal: ClientPortalApi;
+  readonly projects: ProjectsApi;
+  readonly serviceDesk: ServiceDeskApi;
+  readonly finance: FinanceApi;
+  readonly admin: AdminApi;
 }
 
-export type RuntimeMountKind = "workbench" | "editor" | "client-portal" | "unavailable";
+export type RuntimeMountKind =
+  | "workbench"
+  | "editor"
+  | "client-portal"
+  | "projects"
+  | "service-desk"
+  | "finance"
+  | "admin"
+  | "unavailable";
 
 export interface RuntimePathMatch {
   readonly params: Readonly<Record<string, string>>;

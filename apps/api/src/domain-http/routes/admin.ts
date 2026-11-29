@@ -1,32 +1,48 @@
 // START_MODULE_CONTRACT (PURPOSE, SCOPE, DEPENDS, LINKS)
-// PURPOSE: Expose read-only administration routes for users, effective-access explanations and job inspection.
+// PURPOSE: Expose administration routes for users, effective-access explanations, job inspection and the
+//          M-071 job operations (idempotent rerun and enabled toggle), plus the explicitly unimplemented audit read.
 // SCOPE: Thin delegation to the M-054 console with the request-fresh admin actor and the M-065 envelope.
-// DEPENDS: M-054 AdminConsoleApi and the M-065 routing/error contracts.
-// LINKS: docs/modules/M-054.xml; docs/modules/M-065.xml
+// DEPENDS: M-054 AdminConsoleApi (users/accessReports/jobs) and the M-065 routing/error contracts.
+// LINKS: docs/modules/M-054.xml; docs/modules/M-065.xml; docs/modules/M-071.xml
 // END_MODULE_CONTRACT
 
 // START_MODULE_MAP
-// registerAdminRoutes -> users list, access explanation, job inspection and job run list
+// registerAdminRoutes -> users list, access explanation, job inspection, job run list, rerun, enabled toggle, audit
 // toAdminActor -> M-003 actor -> M-054 internal administrator claim (M-054 still enforces the policy)
+// adminAuditQuery/adminJobEnabledBody -> local request schemas for the M-071 operation routes
 // END_MODULE_MAP
 
 // START_CHANGE_SUMMARY
-// - Add read-only admin routes; all authorization remains in M-054 normalizeAdminActor.
+// - Keep the admin reads (users/access/jobs); all authorization remains in M-054 normalizeAdminActor.
 // - Map access/job responses through the JSON-safe exact-value adapter.
-// - Keep admin mutation routes out of M-065 (not required by the UI adapters).
+// - Add the M-071 job operation routes over the M-054 jobs service: POST rerun (idempotent, client key) and
+//   POST enabled (enableJob/disableJob), both audited by M-054 and never exposing handler internals.
+// - Add GET /api/v1/admin/audit returning a typed DOMAINHTTP_NOT_FOUND envelope: M-054 exposes an append-only
+//   AdminAuditSink with no read model, so the client surfaces ADMINWORKSPACE_UNAVAILABLE instead of fake rows.
 // END_CHANGE_SUMMARY
 
 import type { OpenAPIHono } from "@hono/zod-openapi";
+import { z } from "zod";
 import type { ApiEnv, ServerLogger } from "../../api/http-types";
 import type { AdminActor } from "../../admin/index";
 import type { DomainHttpActor, DomainHttpContext } from "../contract";
 import { jsonSafe } from "../dto";
+import { DomainHttpError } from "../errors";
 import {
   adminAccessQuery,
   adminJobsQuery,
   adminUsersQuery,
 } from "../schemas";
 import { registerRoutes, type DomainRouteSpec, type InMemoryDomainIdempotencyStore } from "../routing";
+
+const adminAuditQuery = z.object({
+  action: z.string().max(120).optional(),
+  outcome: z.enum(["success", "unchanged", "dry-run", "failure"]).optional(),
+  targetKind: z.string().max(120).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+const adminJobEnabledBody = z.object({ enabled: z.boolean() });
 
 function toAdminActor(actor: DomainHttpActor): AdminActor {
   return {
@@ -113,6 +129,57 @@ function adminSpecs(context: DomainHttpContext): readonly DomainRouteSpec[] {
             input.query as never,
           )
         ).map((run) => jsonSafe(run)),
+    },
+    {
+      method: "post",
+      path: "/api/v1/admin/jobs/runs/{runId}/rerun",
+      tag: "admin",
+      summary: "Rerun one job run idempotently through the M-054 audited service",
+      idempotent: true,
+      handler: async (input) =>
+        jsonSafe(
+          await context.services.admin.jobs.rerunJob(
+            toAdminActor(input.actor),
+            { runId: input.params.runId ?? "" },
+            { correlationId: input.correlationId, reason: "admin-rerun" },
+          ),
+        ),
+    },
+    {
+      method: "post",
+      path: "/api/v1/admin/jobs/{jobId}/enabled",
+      tag: "admin",
+      summary: "Enable or disable one scheduled job through the M-054 audited service",
+      body: adminJobEnabledBody,
+      idempotent: true,
+      handler: async (input) => {
+        const actor = toAdminActor(input.actor);
+        const jobId = input.params.jobId ?? "";
+        const commandContext = {
+          correlationId: input.correlationId,
+          reason: "admin-job-toggle",
+        };
+        const body = input.body as { readonly enabled: boolean };
+        return jsonSafe(
+          body.enabled
+            ? await context.services.admin.jobs.enableJob(actor, jobId, commandContext)
+            : await context.services.admin.jobs.disableJob(actor, jobId, commandContext),
+        );
+      },
+    },
+    {
+      method: "get",
+      path: "/api/v1/admin/audit",
+      tag: "admin",
+      summary: "Audit read model (not exposed by M-054: append-only sink)",
+      query: adminAuditQuery,
+      handler: async () => {
+        // M-054 exposes an append-only AdminAuditSink; there is no read model to query yet.
+        throw new DomainHttpError("DOMAINHTTP_NOT_FOUND", {
+          message: "The audit read model is not exposed by M-054.",
+          field: "audit",
+        });
+      },
     },
   ];
 }

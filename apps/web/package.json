@@ -24,7 +24,23 @@
       "types": "./src/runtime/index.tsx",
       "import": "./src/runtime/index.tsx"
     },
-    "./features/reporting": null
+    "./features/reporting": null,
+    "./features/projects": {
+      "types": "./src/features/projects/index.tsx",
+      "import": "./src/features/projects/index.tsx"
+    },
+    "./features/finance": {
+      "types": "./src/features/finance/index.tsx",
+      "import": "./src/features/finance/index.tsx"
+    },
+    "./features/admin": {
+      "types": "./src/features/admin/index.tsx",
+      "import": "./src/features/admin/index.tsx"
+    },
+    "./features/support-desk": {
+      "types": "./src/features/support-desk/index.tsx",
+      "import": "./src/features/support-desk/index.tsx"
+    }
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.4",

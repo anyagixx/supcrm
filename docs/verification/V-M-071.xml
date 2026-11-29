@@ -1,0 +1,26 @@
+<V-M-071 MODULE="M-071" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/web/src/features/admin/index.test.tsx</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/web/src/features/admin/index.test.tsx</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">The admin console lists users with their canonical roles and access explanation entry points.</scenario-1>
+    <scenario-2 kind="failure">A non-administrator actor receives a neutral denial and no user payloads.</scenario-2>
+    <scenario-3 kind="side-effect">A job operation is dispatched once with an idempotency key and its refusal stays typed.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[AdminWorkspace][AdminWorkspace][BLOCK_MOUNT_USERS]</marker-1>
+    <marker-2>[AdminWorkspace][JobsPanel][BLOCK_RUN_JOB_OP]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-071>

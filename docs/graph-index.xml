@@ -46,6 +46,10 @@
   <M-063 NAME="PostgresRepositoriesFinance" TYPE="DATA_LAYER" STATUS="done" DEPENDS="M-002,M-030,M-031,M-032,M-033,M-040,M-044,M-053,M-055,M-060" PATH="packages/data/src/postgres/finance/index.ts" VERIFICATION_REF="V-M-063" />
   <M-064 NAME="DemoSeedGenerator" TYPE="UTILITY" STATUS="done" DEPENDS="M-060,M-061,M-062,M-063,M-055" PATH="packages/testing/src/seed/index.ts" VERIFICATION_REF="V-M-064" />
   <M-065 NAME="DomainHttpApi" TYPE="ENTRY_POINT" STATUS="done" DEPENDS="M-003,M-007,M-020,M-021,M-022,M-024,M-025,M-026,M-028,M-031,M-033,M-050,M-051,M-052,M-053,M-054" PATH="apps/api/src/domain-http/index.ts" VERIFICATION_REF="V-M-065" />
-  <M-066 NAME="WebRuntimeWiring" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-008,M-050,M-051,M-052,M-065" PATH="apps/web/src/runtime/index.tsx" VERIFICATION_REF="V-M-066" />
+  <M-066 NAME="WebRuntimeWiring" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-008,M-050,M-051,M-052,M-065,M-068,M-069,M-070,M-071" PATH="apps/web/src/runtime/index.tsx" VERIFICATION_REF="V-M-066" />
   <M-067 NAME="DemoStandDeployment" TYPE="INTEGRATION" STATUS="done" DEPENDS="M-057,M-060,M-061,M-062,M-063,M-064,M-065,M-066" PATH="apps/api/src/stand/index.ts" VERIFICATION_REF="V-M-067" />
+  <M-068 NAME="ProjectsWorkspace" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-008,M-020,M-021,M-065" PATH="apps/web/src/features/projects/index.tsx" VERIFICATION_REF="V-M-068" />
+  <M-069 NAME="ServiceDeskWorkspace" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-008,M-024,M-022,M-065" PATH="apps/web/src/features/support-desk/index.tsx" VERIFICATION_REF="V-M-069" />
+  <M-070 NAME="FinanceWorkspace" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-008,M-032,M-033,M-053,M-065" PATH="apps/web/src/features/finance/index.tsx" VERIFICATION_REF="V-M-070" />
+  <M-071 NAME="AdminWorkspace" TYPE="UI_COMPONENT" STATUS="done" DEPENDS="M-008,M-054,M-055,M-065" PATH="apps/web/src/features/admin/index.tsx" VERIFICATION_REF="V-M-071" />
 </GraphIndex>

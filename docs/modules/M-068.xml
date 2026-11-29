@@ -1,0 +1,42 @@
+<M-068 NAME="ProjectsWorkspace" TYPE="UI_COMPONENT" STATUS="done">
+  <purpose>Provide the project and RFC workspace screens: list, filters, detail with RFC tabs and status actions.</purpose>
+  <path>apps/web/src/features/projects/index.tsx</path>
+  <source-path>apps/web/src/features/projects/index.tsx</source-path>
+  <test-path>apps/web/src/features/projects/index.test.tsx</test-path>
+  <depends>M-008,M-020,M-021,M-065</depends>
+  <verification-ref>V-M-068</verification-ref>
+
+  <annotations>
+    <symbol-ProjectsWorkspace PURPOSE="Render the project list with filters, pagination and empty/loading/error states." />
+    <symbol-ProjectDetail PURPOSE="Render one project with its RFCs, team and permitted status actions." />
+    <symbol-createProjectsApi PURPOSE="Bind the workspace to the injected M-065 project and RFC endpoints." />
+  </annotations>
+
+  <contract>
+    <purpose>Provide the project and RFC workspace screens: list, filters, detail with RFC tabs and status actions.</purpose>
+    <inputs>
+      <param name="actor" type="ActorDto" description="Authenticated actor whose permissions gate every action." />
+      <param name="api" type="ProjectsApi" description="Injected typed client for project and RFC reads/writes; no fetch in components." />
+    </inputs>
+    <outputs>
+      <param name="screen" type="ReactNode" description="Project workspace with master-detail navigation and typed refusals." />
+      <param name="audit" type="ProjectsAuditEvent" description="Payload-free marker events for mounted screens and committed actions." />
+    </outputs>
+    <errors>
+      <error code="PROJECTSWORKSPACE_INVALID_INPUT" description="Missing actor, project id or malformed filter." />
+      <error code="PROJECTSWORKSPACE_POLICY_VIOLATION" description="Action denied by the actor permissions or the server." />
+    </errors>
+    <invariants>
+      <invariant-1>Every mutation goes through the injected API with If-Match and idempotency keys.</invariant-1>
+      <invariant-2>Server errors render stable, accessible messages without leaking internal detail.</invariant-2>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-0>Implementation evidence: 16 Bun tests; list/detail/create/status screens over an injected API, states and markers verified.</note-0>
+    <note-1>Replaces the M-066 placeholder for /projects.</note-1>
+    <note-2>No business rules here: status policies stay in M-020/M-021.</note-2>
+  </notes>
+  <CrossLink to="UC-003" relation="implements" />
+  <CrossLink to="UC-001" relation="implements" />
+</M-068>

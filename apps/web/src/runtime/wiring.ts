@@ -16,7 +16,7 @@
 // START_CHANGE_SUMMARY
 // - Add the documented createRuntimeRoutes(options) entry point returning RuntimeRoute[] and RuntimeAdapters.
 // - Reuse the M-065 fetch transport (or a host-supplied transport) so components never call fetch.
-// - Emit [WebRuntimeWiring][HttpAdapters][BLOCK_MAP_DTO] once when the three adapters are mapped.
+// - Emit [WebRuntimeWiring][HttpAdapters][BLOCK_MAP_DTO] once when the seven feature adapters are mapped.
 // END_CHANGE_SUMMARY
 
 import type { DomainHttpTransport } from "../../../api/src/domain-http/adapters";
@@ -74,7 +74,7 @@ function requireSession(session: unknown): RuntimeSession {
 // START_CONTRACT: createRuntimeRoutes
 // [WebRuntimeWiring][HttpAdapters][BLOCK_MAP_DTO] Compose the route table with HTTP-backed feature adapters.
 // INPUTS: Runtime session plus the host-supplied fetch/transport and optional audit/failure callbacks.
-// OUTPUTS: { routes, adapters, login } ready for RuntimeRoutes; routes cover workbench, editors, client portal and placeholders.
+// OUTPUTS: { routes, adapters, login } ready for RuntimeRoutes; routes cover every mounted feature (no placeholders).
 // ERRORS: WEBRUNTIME_INVALID_INPUT when the session or configuration is missing/malformed.
 // END_CONTRACT: createRuntimeRoutes
 export function createRuntimeRoutes(options: CreateRuntimeOptions): RuntimeWiring {
@@ -86,7 +86,7 @@ export function createRuntimeRoutes(options: CreateRuntimeOptions): RuntimeWirin
     throw new RuntimeConfigurationError("onAudit must be a function.");
   }
   // START_BLOCK_MAP_DTO
-  // [WebRuntimeWiring][HttpAdapters][BLOCK_MAP_DTO] Map the three feature APIs onto one M-065 transport without copying tokens.
+  // [WebRuntimeWiring][HttpAdapters][BLOCK_MAP_DTO] Map the seven feature APIs onto one M-065 transport without copying tokens.
   const transport = createRuntimeTransport({
     session,
     ...(options.http === undefined ? {} : { http: options.http }),

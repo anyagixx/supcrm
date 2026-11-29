@@ -1,0 +1,41 @@
+<M-069 NAME="ServiceDeskWorkspace" TYPE="UI_COMPONENT" STATUS="done">
+  <purpose>Provide the service desk screens: problem list, problem detail, creation and source/solution links.</purpose>
+  <path>apps/web/src/features/support-desk/index.tsx</path>
+  <source-path>apps/web/src/features/support-desk/index.tsx</source-path>
+  <test-path>apps/web/src/features/support-desk/index.test.tsx</test-path>
+  <depends>M-008,M-024,M-022,M-065</depends>
+  <verification-ref>V-M-069</verification-ref>
+
+  <annotations>
+    <symbol-ServiceDeskWorkspace PURPOSE="Render the problem queue with status filters and typed empty states." />
+    <symbol-ProblemDetail PURPOSE="Render one problem with class, links, status actions and linked Object detail." />
+    <symbol-createServiceDeskApi PURPOSE="Bind the screens to the injected M-065 problem endpoints." />
+  </annotations>
+
+  <contract>
+    <purpose>Provide the service desk screens: problem list, problem detail, creation and source/solution links.</purpose>
+    <inputs>
+      <param name="actor" type="ActorDto" description="Authenticated actor whose permissions gate every action." />
+      <param name="api" type="ServiceDeskApi" description="Injected typed client for problem reads/writes; no fetch in components." />
+    </inputs>
+    <outputs>
+      <param name="screen" type="ReactNode" description="Problem workspace with create and status flows." />
+      <param name="audit" type="ServiceDeskAuditEvent" description="Payload-free markers for mounted screens and committed actions." />
+    </outputs>
+    <errors>
+      <error code="SERVICEDESKWORKSPACE_INVALID_INPUT" description="Missing actor, problem id or malformed filter." />
+      <error code="SERVICEDESKWORKSPACE_POLICY_VIOLATION" description="Action denied by permissions or the server." />
+    </errors>
+    <invariants>
+      <invariant-1>One-to-one source/solution link semantics are enforced by M-024, never re-implemented here.</invariant-1>
+      <invariant-2>Client-scoped payloads never reach this internally scoped screen.</invariant-2>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-0>Implementation evidence: 21 Bun tests; queue/detail/create/link screens, optimistic rollback and typed refusals verified.</note-0>
+    <note-1>Replaces the M-066 placeholder for /service-desk.</note-1>
+  </notes>
+  <CrossLink to="UC-003" relation="implements" />
+  <CrossLink to="UC-001" relation="implements" />
+</M-069>

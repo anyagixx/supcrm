@@ -1,0 +1,26 @@
+<V-M-069 MODULE="M-069" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/web/src/features/support-desk/index.test.tsx</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/web/src/features/support-desk/index.test.tsx</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">The problem queue renders status filters and opens a problem detail.</scenario-1>
+    <scenario-2 kind="failure">A denied status change renders a stable message without leaking detail.</scenario-2>
+    <scenario-3 kind="side-effect">Creating a problem with a class and links returns the created row and refreshes the queue.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ServiceDeskWorkspace][ServiceDeskWorkspace][BLOCK_MOUNT_QUEUE]</marker-1>
+    <marker-2>[ServiceDeskWorkspace][ProblemDetail][BLOCK_COMMIT_STATUS]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-069>

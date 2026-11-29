@@ -1,0 +1,41 @@
+<M-070 NAME="FinanceWorkspace" TYPE="UI_COMPONENT" STATUS="done">
+  <purpose>Provide finance and reporting screens: revenue, cost, margin, credit, payment status and report runs.</purpose>
+  <path>apps/web/src/features/finance/index.tsx</path>
+  <source-path>apps/web/src/features/finance/index.tsx</source-path>
+  <test-path>apps/web/src/features/finance/index.test.tsx</test-path>
+  <depends>M-008,M-032,M-033,M-053,M-065</depends>
+  <verification-ref>V-M-070</verification-ref>
+
+  <annotations>
+    <symbol-FinanceWorkspace PURPOSE="Render finance views with period selection and exact-decimal totals." />
+    <symbol-ReportsWorkspace PURPOSE="Render the report catalogue, run a query and show typed deferral states." />
+    <symbol-createFinanceApi PURPOSE="Bind the screens to the injected M-065 finance and report endpoints." />
+  </annotations>
+
+  <contract>
+    <purpose>Provide finance and reporting screens: revenue, cost, margin, credit, payment status and report runs.</purpose>
+    <inputs>
+      <param name="actor" type="ActorDto" description="Finance-capable actor; payroll detail requires payroll:read." />
+      <param name="api" type="FinanceApi" description="Injected typed client for finance views, payroll cost and reports." />
+    </inputs>
+    <outputs>
+      <param name="screen" type="ReactNode" description="Finance workspace with exact totals and explicit reconciliation status." />
+      <param name="audit" type="FinanceAuditEvent" description="Payload-free markers for mounted screens and executed queries." />
+    </outputs>
+    <errors>
+      <error code="FINANCEWORKSPACE_INVALID_INPUT" description="Missing actor, period or report identifier." />
+      <error code="FINANCEWORKSPACE_POLICY_VIOLATION" description="Actor lacks the payroll/rate/administrative grant." />
+    </errors>
+    <invariants>
+      <invariant-1>Money renders as exact formatted decimal strings, never JS floats.</invariant-1>
+      <invariant-2>Structured-deferral reports render their explicit unavailable state instead of empty success.</invariant-2>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-0>Implementation evidence: 27 Bun tests; exact-decimal overview, billing, payroll gating and report runs (ported vs deferred) verified.</note-0>
+    <note-1>Replaces the M-066 placeholders for /workspace/finance, /finance/billing and /finance/payroll.</note-1>
+  </notes>
+  <CrossLink to="UC-003" relation="implements" />
+  <CrossLink to="UC-001" relation="implements" />
+</M-070>

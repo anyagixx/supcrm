@@ -1,0 +1,26 @@
+<V-M-070 MODULE="M-070" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/web/src/features/finance/index.test.tsx</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/web/src/features/finance/index.test.tsx</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">Finance views render exact decimal totals for the selected period.</scenario-1>
+    <scenario-2 kind="failure">A missing payroll grant hides payroll detail and renders a typed refusal.</scenario-2>
+    <scenario-3 kind="side-effect">Executing a report query renders rows for a ported report and the explicit deferral state otherwise.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[FinanceWorkspace][FinanceWorkspace][BLOCK_MOUNT_FINANCE]</marker-1>
+    <marker-2>[FinanceWorkspace][ReportsWorkspace][BLOCK_RUN_REPORT]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-070>

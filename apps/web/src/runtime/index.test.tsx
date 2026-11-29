@@ -5,7 +5,9 @@ import { createElement as h, type ReactElement } from "react";
 import { QueryClient } from "@tanstack/react-query";
 import {
   APP_ROUTES,
+  checkRouteAccess,
   findRoute,
+  resolveLandingPath,
   type ActorDto,
   type IdentityPermission,
   type IdentityRole,
@@ -18,15 +20,19 @@ import {
   RuntimePolicyError,
   RuntimeRoutes,
   assertClientSurfaceProps,
+  createHttpAdminApi,
   createHttpClientPortalApi,
   createHttpEntityApi,
+  createHttpProjectsApi,
   createHttpWorkbenchApi,
   createRuntimeRoutes,
   createRuntimeSession,
+  resolveRuntimePath,
   type DomainHttpTransport,
   type DomainHttpTransportRequest,
   type RuntimeAuditEvent,
   type RuntimeFetch,
+  type RuntimeMountKind,
   type RuntimeRouteContext,
 } from "./index";
 
@@ -184,6 +190,123 @@ const CLIENT = makeActor("client", ["client_member"], [
   "project:read",
 ]);
 
+const FINANCE = makeActor("internal", ["auditor"], ["payroll:read", "rate:read"]);
+
+const ADMIN = makeActor("internal", ["administrator"], [
+  "user:manage",
+  "project:read",
+  "task:read",
+]);
+
+const NOW = "2026-11-29T00:00:00.000Z";
+const PERIOD_WINDOW = Object.freeze({
+  fromDate: "2026-11-01",
+  toDate: "2026-11-30",
+  from: "2026-10-31T21:00:00.000Z",
+  toExclusive: "2026-11-30T21:00:00.000Z",
+  businessTimeZone: "Europe/Moscow",
+});
+const JOB_RUN_COUNTS = Object.freeze({
+  pending: 0,
+  running: 0,
+  succeeded: 0,
+  failed: 0,
+  retrying: 0,
+  "dead-letter": 0,
+  cancelled: 0,
+});
+
+function revenueView() {
+  return {
+    status: "ok",
+    period: PERIOD_WINDOW,
+    generatedAt: NOW,
+    groupBy: ["period"],
+    groups: [],
+    totals: { billed: "0.00", earned: "0.00", lineCount: 0 },
+  };
+}
+
+function costView() {
+  return {
+    status: "ok",
+    period: PERIOD_WINDOW,
+    generatedAt: NOW,
+    groupBy: ["period"],
+    groups: [],
+    totals: { amount: "0.00", lineCount: 0 },
+  };
+}
+
+function marginView() {
+  return {
+    status: "ok",
+    period: PERIOD_WINDOW,
+    generatedAt: NOW,
+    groupBy: ["period"],
+    groups: [],
+    totals: { revenue: "0.00", cost: "0.00", profit: "0.00", lineCount: 0 },
+    unmatchedTaskCount: 0,
+  };
+}
+
+function clientCreditView() {
+  return {
+    status: "ok",
+    period: PERIOD_WINDOW,
+    generatedAt: NOW,
+    rows: [],
+    totals: { billed: "0.00", paid: "0.00", credit: "0.00", rowCount: 0, unratedRowCount: 0 },
+  };
+}
+
+function paymentStatusView() {
+  return {
+    status: "ok",
+    period: PERIOD_WINDOW,
+    generatedAt: NOW,
+    redacted: false,
+    groups: [],
+    totals: { rowCount: 0, billed: "0.00", paid: "0.00" },
+  };
+}
+
+function adminInspection() {
+  return { at: NOW, lastTickAt: null, totals: JOB_RUN_COUNTS, jobs: [] };
+}
+
+/** Fake M-065 transport that answers every read the four new workspaces issue on mount. */
+function featureTransport(): RecordedTransport {
+  return recordingTransport((request) => {
+    switch (request.path) {
+      case "/api/v1/projects":
+      case "/api/v1/rfcs":
+      case "/api/v1/problems":
+      case "/api/v1/admin/users":
+      case "/api/v1/admin/jobs/runs":
+        return [];
+      case "/api/v1/admin/jobs":
+        return { inspection: adminInspection(), runs: [] };
+      case "/api/v1/finance/revenue":
+        return revenueView();
+      case "/api/v1/finance/cost":
+        return costView();
+      case "/api/v1/finance/margin":
+        return marginView();
+      case "/api/v1/finance/client-credit":
+        return clientCreditView();
+      case "/api/v1/finance/payment-status":
+        return paymentStatusView();
+      case "/api/v1/payroll/cost":
+        return costView();
+      case "/api/v1/admin/audit":
+        throw new DomainHttpTransportError(404, "DOMAINHTTP_NOT_FOUND", "not exposed");
+      default:
+        return {};
+    }
+  });
+}
+
 function newSession(token = "runtime-test-token") {
   const session = createRuntimeSession();
   session.setTokens({ token, csrfToken: "runtime-test-csrf" });
@@ -323,7 +446,7 @@ function query<T extends Element>(selector: string): T | null {
 // ---------------------------------------------------------------------------
 
 describe("RuntimeRoutes route mounting", () => {
-  test("mounts each role workspace, editors, client portal and the reporting placeholder", () => {
+  test("mounts each role workspace, editors, client portal and the feature workspaces", async () => {
     const scenarios: readonly {
       readonly label: string;
       readonly path: string;
@@ -351,13 +474,106 @@ describe("RuntimeRoutes route mounting", () => {
       cleanup();
     }
 
-    const finance = renderRuntime({ path: "/workspace/finance", actor: makeActor("internal", ["auditor"], ["payroll:read", "rate:read"]) });
-    expect(query('[data-runtime-unavailable="M-053"]')).toBeTruthy();
-    expect(screen.getByText("Раздел пока недоступен")).toBeTruthy();
-    expect(finance.container.querySelector('[data-runtime-route="finance-workspace"]')).toBeTruthy();
-    const placeholder = finance.container.querySelector('[data-runtime-unavailable="M-053"]');
-    expect(placeholder?.querySelector("table")).toBeNull();
-    expect(placeholder?.querySelectorAll("li").length).toBe(0);
+    const features: readonly {
+      readonly label: string;
+      readonly path: string;
+      readonly actor: ActorDto;
+      readonly route: string;
+      readonly module: string;
+      readonly heading: string;
+    }[] = [
+      { label: "projects", path: "/projects", actor: MANAGER, route: "projects", module: "M-068", heading: "Проекты" },
+      { label: "service-desk", path: "/service-desk", actor: MANAGER, route: "service-desk", module: "M-069", heading: "Сервис-деск" },
+      { label: "finance", path: "/workspace/finance", actor: FINANCE, route: "finance-workspace", module: "M-070", heading: "Рабочее место финансов" },
+      { label: "billing", path: "/finance/billing", actor: FINANCE, route: "finance-billing", module: "M-070", heading: "Биллинг" },
+      { label: "payroll", path: "/finance/payroll", actor: FINANCE, route: "finance-payroll", module: "M-070", heading: "Зарплаты" },
+      { label: "admin", path: "/workspace/admin", actor: ADMIN, route: "admin-workspace", module: "M-071", heading: "Панель администратора" },
+      { label: "admin-users", path: "/admin/users", actor: ADMIN, route: "admin-users", module: "M-071", heading: "Пользователи и доступ" },
+      { label: "admin-audit", path: "/admin/audit", actor: ADMIN, route: "admin-audit", module: "M-071", heading: "Аудит" },
+    ];
+
+    for (const scenario of features) {
+      const { container } = renderRuntime({
+        path: scenario.path,
+        actor: scenario.actor,
+        transport: featureTransport().transport,
+      });
+      const mount = container.querySelector(`[data-runtime-route="${scenario.route}"]`);
+      expect(`${scenario.label}:${mount !== null}`).toBe(`${scenario.label}:true`);
+      expect(mount?.getAttribute("data-runtime-feature")).toBe(scenario.module);
+      expect(await screen.findByRole("heading", { level: 1, name: scenario.heading })).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  test("resolves every new feature path to a mounted kind/module/permission and leaves no placeholder route", () => {
+    const wiring = createRuntimeRoutes({ session: newSession(), transport: pendingTransport().transport });
+    const expectations: readonly {
+      readonly path: string;
+      readonly actor: ActorDto;
+      readonly kind: RuntimeMountKind;
+      readonly module: string;
+      readonly permission: IdentityPermission;
+    }[] = [
+      { path: "/projects", actor: MANAGER, kind: "projects", module: "M-068", permission: "project:read" },
+      { path: "/service-desk", actor: MANAGER, kind: "service-desk", module: "M-069", permission: "task:read" },
+      { path: "/workspace/finance", actor: FINANCE, kind: "finance", module: "M-070", permission: "payroll:read" },
+      { path: "/finance/billing", actor: FINANCE, kind: "finance", module: "M-070", permission: "rate:read" },
+      { path: "/finance/payroll", actor: FINANCE, kind: "finance", module: "M-070", permission: "payroll:read" },
+      { path: "/workspace/admin", actor: ADMIN, kind: "admin", module: "M-071", permission: "user:manage" },
+      { path: "/admin/users", actor: ADMIN, kind: "admin", module: "M-071", permission: "user:manage" },
+      { path: "/admin/audit", actor: ADMIN, kind: "admin", module: "M-071", permission: "user:manage" },
+    ];
+
+    for (const expectation of expectations) {
+      const resolution = resolveRuntimePath(expectation.actor, expectation.path, wiring.routes);
+      expect(`${expectation.path}:${resolution.status}`).toBe(`${expectation.path}:mounted`);
+      if (resolution.status !== "mounted") continue;
+      expect(resolution.route.kind).toBe(expectation.kind);
+      expect(resolution.route.module).toBe(expectation.module);
+      expect(resolution.route.permission).toBe(expectation.permission);
+    }
+
+    // The former WEBRUNTIME_NOT_AVAILABLE catalogue entries are gone; no route stays a placeholder.
+    expect(wiring.routes.filter((route) => route.kind === "unavailable")).toEqual([]);
+
+    // A read-only manager reaches billing but neither payroll nor the admin console.
+    expect(resolveRuntimePath(MANAGER, "/finance/billing", wiring.routes).status).toBe("mounted");
+    expect(resolveRuntimePath(MANAGER, "/workspace/finance", wiring.routes).status).toBe("forbidden");
+    expect(resolveRuntimePath(MANAGER, "/finance/payroll", wiring.routes).status).toBe("forbidden");
+    expect(resolveRuntimePath(MANAGER, "/workspace/admin", wiring.routes).status).toBe("forbidden");
+    expect(resolveRuntimePath(SUPPORT, "/projects", wiring.routes).status).toBe("forbidden");
+    expect(resolveRuntimePath(CLIENT, "/service-desk", wiring.routes).status).toBe("forbidden");
+    // The one still-unimplemented deep link: the client actor must never mount the workforce editor route.
+    expect(resolveRuntimePath(CLIENT, "/editor/workforce/workforce-1", wiring.routes).status).toBe("forbidden");
+    expect(resolveRuntimePath(ADMIN, "/editor/workforce/workforce-1", wiring.routes).status).toBe("mounted");
+  });
+
+  test("lands every demo role on a mounted feature module and no permitted shell path stays unavailable", () => {
+    const wiring = createRuntimeRoutes({ session: newSession(), transport: pendingTransport().transport });
+    const allowedModules = new Set(["M-050", "M-052", "M-068", "M-069", "M-070", "M-071"]);
+    const actors: readonly ActorDto[] = [MANAGER, DEVELOPER, SUPPORT, FINANCE, ADMIN, CLIENT];
+
+    for (const actor of actors) {
+      const landing = resolveLandingPath(actor, APP_ROUTES);
+      expect(`${actor.id}:${landing !== undefined}`).toBe(`${actor.id}:true`);
+      if (landing === undefined) continue;
+      const resolution = resolveRuntimePath(actor, landing, wiring.routes);
+      expect(`${actor.id}:${resolution.status}`).toBe(`${actor.id}:mounted`);
+      if (resolution.status !== "mounted") continue;
+      expect(`${actor.id}:${allowedModules.has(resolution.route.module)}`).toBe(`${actor.id}:true`);
+
+      for (const shellRoute of APP_ROUTES) {
+        if (!checkRouteAccess(actor, shellRoute).allowed) continue;
+        const permittedResolution = resolveRuntimePath(actor, shellRoute.path, wiring.routes);
+        expect(`${actor.id}:${shellRoute.path}:${permittedResolution.status}`).toBe(
+          `${actor.id}:${shellRoute.path}:mounted`,
+        );
+        if (permittedResolution.status === "mounted") {
+          expect(allowedModules.has(permittedResolution.route.module)).toBe(true);
+        }
+      }
+    }
   });
 
   test("reroutes the root path to the persona landing route", async () => {
@@ -401,11 +617,15 @@ describe("RuntimeRoutes route mounting", () => {
       const matched = wiring.routes.some((route) => route.match(shellRoute.path) !== null);
       expect(`${shellRoute.path}:${matched}`).toBe(`${shellRoute.path}:true`);
     }
+    // M-069 deliberately narrows the shell's task:comment gate to task:read so read-only staff need no comment grant.
+    const permissionOverrides: Readonly<Record<string, IdentityPermission>> = Object.freeze({
+      "/service-desk": "task:read",
+    });
     for (const route of wiring.routes) {
       const shellRoute = findRoute(route.path, APP_ROUTES);
       if (shellRoute === undefined) continue;
       expect(`${route.id}:${route.permission}:${route.audience}`).toBe(
-        `${route.id}:${shellRoute.permission}:${shellRoute.audience}`,
+        `${route.id}:${permissionOverrides[route.path] ?? shellRoute.permission}:${shellRoute.audience}`,
       );
     }
   });
@@ -681,6 +901,90 @@ describe("HTTP adapter wiring", () => {
       "/api/v1/editor/project/project-1",
       "/api/v1/client/problems",
     ]);
+  });
+
+  test("binds the project, service-desk, finance and admin adapters to the documented /api/v1 routes", async () => {
+    const { transport, requests } = recordingTransport((request) => {
+      if (request.path === "/api/v1/admin/jobs") return { inspection: adminInspection(), runs: [] };
+      if (request.path === "/api/v1/admin/audit") {
+        throw new DomainHttpTransportError(404, "DOMAINHTTP_NOT_FOUND", "not exposed");
+      }
+      return {};
+    });
+    const wiring = createRuntimeRoutes({ session: newSession(), transport });
+
+    await wiring.adapters.projects.listProjects();
+    await wiring.adapters.projects.changeProjectStatus({
+      projectId: "project-1",
+      body: { status: "ВРаботе" },
+      expectedVersion: "4",
+      idempotencyKey: "idem-project-status",
+    });
+    await wiring.adapters.serviceDesk.listProblems();
+    await wiring.adapters.finance.financeRevenue({ from: "2026-11-01", to: "2026-11-30" });
+    await wiring.adapters.admin.listUsers({ search: "admin" });
+    await wiring.adapters.admin.listJobs();
+    await wiring.adapters.admin.runJob({ jobId: "job-1", runId: "run-1", idempotencyKey: "idem-rerun" });
+    await wiring.adapters.admin.setJobEnabled({ jobId: "job-1", enabled: false });
+    const auditFailure = await wiring.adapters.admin.listAudit().then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    expect(requests.map((request) => `${request.method} ${request.path}`)).toEqual([
+      "GET /api/v1/projects",
+      "POST /api/v1/projects/project-1/status",
+      "GET /api/v1/problems",
+      "POST /api/v1/finance/revenue",
+      "GET /api/v1/admin/users",
+      "GET /api/v1/admin/jobs",
+      "POST /api/v1/admin/jobs/runs/run-1/rerun",
+      "POST /api/v1/admin/jobs/job-1/enabled",
+      "GET /api/v1/admin/audit",
+    ]);
+    expect(requests[1]?.headers?.["if-match"]).toBe("4");
+    expect(requests[1]?.headers?.["idempotency-key"]).toBe("idem-project-status");
+    expect(requests[6]?.headers?.["idempotency-key"]).toBe("idem-rerun");
+    expect(requests[7]?.headers?.["idempotency-key"]).toBeTruthy();
+    expect(requests[7]?.body).toEqual({ enabled: false });
+    expect(requests[4]?.query?.search).toBe("admin");
+    expect((auditFailure as { readonly code?: string } | null)?.code).toBe("ADMINWORKSPACE_UNAVAILABLE");
+
+    const standalone = recordingTransport((request) =>
+      request.path === "/api/v1/admin/jobs" ? { inspection: adminInspection() } : {},
+    );
+    const projectsAdapter = createHttpProjectsApi({ session: newSession(), transport: standalone.transport });
+    await projectsAdapter.getProject("project-1");
+    const adminAdapter = createHttpAdminApi({
+      session: newSession(),
+      transport: standalone.transport,
+      newIdempotencyKey: () => "idem-fixed",
+    });
+    await adminAdapter.setJobEnabled({ jobId: "job-2", enabled: true });
+    expect(standalone.requests.map((request) => `${request.method} ${request.path}`)).toEqual([
+      "GET /api/v1/projects/project-1",
+      "POST /api/v1/admin/jobs/job-2/enabled",
+    ]);
+    expect(standalone.requests[1]?.headers?.["idempotency-key"]).toBe("idem-fixed");
+  });
+
+  test("maps project transport refusals to the stable M-068 typed error", async () => {
+    const { transport } = failingTransport(
+      new DomainHttpTransportError(409, "DOMAINHTTP_VERSION_CONFLICT", "stale version"),
+    );
+    const api = createHttpProjectsApi({ session: newSession(), transport });
+    const failure = await api.changeProjectStatus({
+      projectId: "project-1",
+      body: { status: "ВРаботе" },
+      expectedVersion: "4",
+      idempotencyKey: "idem-project-status",
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect((failure as { readonly code?: string } | null)?.code).toBe("PROJECTSWORKSPACE_INVALID_INPUT");
+    expect((failure as { readonly reason?: string } | null)?.reason).toBe("version-conflict");
+    expect(String((failure as Error).message)).not.toContain("stale version");
   });
 
   test("exchanges demo credentials through POST /api/v1/session/login", async () => {

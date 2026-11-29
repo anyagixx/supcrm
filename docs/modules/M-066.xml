@@ -3,7 +3,7 @@
   <path>apps/web/src/runtime/index.tsx</path>
   <source-path>apps/web/src/runtime/index.tsx</source-path>
   <test-path>apps/web/src/runtime/index.test.tsx</test-path>
-  <depends>M-008,M-050,M-051,M-052,M-065</depends>
+  <depends>M-008,M-050,M-051,M-052,M-065,M-068,M-069,M-070,M-071</depends>
   <verification-ref>V-M-066</verification-ref>
 
   <annotations>
@@ -35,8 +35,8 @@
   </contract>
 
   <notes>
-    <note-0>Implementation evidence: 15 Bun tests covering route mounting per role, guard denial, client prop redaction, re-login and retry surfaces, transport wiring and accessibility.</note-0>
-    <note-00>Deferred: finance/reporting/payroll/admin/projects/service-desk feature UIs (no web feature exists yet), cookie auth, cross-tab session sync and inherited domain route gaps.</note-00>
+    <note-0>Implementation evidence: 19 Bun tests covering route mounting per role, guard denial, client prop redaction, re-login and retry surfaces, transport wiring and accessibility.</note-0>
+    <note-00>All demo-role workspaces are mounted (M-050, M-052, M-068, M-069, M-070, M-071); no route renders the unavailable placeholder. Deferred: cookie auth, cross-tab session sync, the audit read model and inherited domain route gaps.</note-00>
     <note-1>The runtime is thin composition; business rules stay in the feature and domain modules.</note-1>
     <note-2>Failure states (auth expired, server unavailable) render accessible retry screens.</note-2>
   </notes>

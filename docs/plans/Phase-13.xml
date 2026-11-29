@@ -1,0 +1,58 @@
+<Phase-13 name="Workspace surfaces for every role" status="done">
+  <goal>Replace the remaining placeholder screens with real project, service desk, finance and admin workspaces so every demo role has working UI.</goal>
+  <scope>
+    <in-scope>Only the four listed UI modules, their tests and the controller-owned M-066 route/mount updates.</in-scope>
+    <out-of-scope>Domain logic changes, new API endpoints beyond M-065, other phases and production cutover.</out-of-scope>
+  </scope>
+  <assumptions>
+    <assumption-1>The M-065 API already exposes projects, RFCs, problems, finance views, reports and admin reads.</assumption-1>
+    <assumption-2>Every module has a verification file before implementation begins.</assumption-2>
+    <assumption-3>The demo stand remains the acceptance environment.</assumption-3>
+  </assumptions>
+  <dependencies>
+    <dependency-1>Phase-12 stand deployment passes its smoke checks.</dependency-1>
+    <dependency-2>The M-066 runtime route catalogue is the single mount point for new features.</dependency-2>
+    <dependency-3>Injected API client interfaces stay the only data path in components.</dependency-3>
+  </dependencies>
+
+  <step-1 module="M-068" status="done">
+    <description>Implement the projects workspace: list with filters, project detail with RFCs and permitted status actions.</description>
+    <acceptance>A manager opens /projects, filters the list and commits one allowed project status action; a denied action renders a typed refusal. Module checks pass.</acceptance>
+    <verification-ref>V-M-068</verification-ref>
+  </step-1>
+  <step-2 module="M-069" status="done">
+    <description>Implement the service desk workspace: problem queue, detail, creation and source/solution links.</description>
+    <acceptance>The queue renders seeded problems, a problem opens with its class and links, and creation returns the new row. Module checks pass.</acceptance>
+    <verification-ref>V-M-069</verification-ref>
+  </step-2>
+  <step-3 module="M-070" status="done">
+    <description>Implement the finance workspace: revenue, cost, margin, client credit, payment status and report runs.</description>
+    <acceptance>Finance role sees exact totals; a report run renders rows for ported reports and an explicit deferral state otherwise. Module checks pass.</acceptance>
+    <verification-ref>V-M-070</verification-ref>
+  </step-3>
+  <step-4 module="M-071" status="done">
+    <description>Implement the admin console: users, access explanation, jobs and audit.</description>
+    <acceptance>An administrator lists users and explains access; a job operation is audited and idempotent; non-admins get a neutral denial. Module checks pass.</acceptance>
+    <verification-ref>V-M-071</verification-ref>
+  </step-4>
+
+  <verification-plan>
+    <verification-1>Run each module check from its canonical verification file.</verification-1>
+    <verification-2>Rebuild the web bundle and re-run the stand smoke test after mounting the new screens.</verification-2>
+    <verification-final>Phase exit: strict lint has 0 errors and 0 warnings; every demo role lands on a mounted, non-placeholder screen.</verification-final>
+  </verification-plan>
+
+  <risks>
+    <risk-1>Placeholder routes left in the M-066 catalogue would still show WEBRUNTIME_NOT_AVAILABLE; the controller updates mounts atomically.</risk-1>
+    <risk-2>API contract drift is caught by the injected client types and route contract tests.</risk-2>
+  </risks>
+
+  <evidence>
+    <evidence-1>Web bundle build output and deployed asset hash.</evidence-1>
+    <evidence-2>Stand smoke output plus per-role landing screenshots or rendered-DOM assertions.</evidence-2>
+  </evidence>
+
+  <rollback>
+    <rollback-1>Revert the M-066 mount edits and rebuild the previous web image.</rollback-1>
+  </rollback>
+</Phase-13>

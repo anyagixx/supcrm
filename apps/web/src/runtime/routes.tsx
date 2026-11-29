@@ -1,18 +1,21 @@
 // START_MODULE_CONTRACT (PURPOSE, SCOPE, DEPENDS, LINKS)
-// PURPOSE: Map shell route paths/audiences to mounted M-050/M-051/M-052 feature components for M-066.
+// PURPOSE: Map shell route paths/audiences to mounted M-050/M-051/M-052/M-068/M-069/M-070/M-071 feature components for M-066.
 // SCOPE: Route catalogue and mount adapters only; no business rules, no data fetching and no shell edits.
 // DEPENDS: M-008 shell route catalogue/paths, feature public APIs and the M-066 guards.
 // LINKS: docs/modules/M-066.xml; docs/verification/V-M-066.xml
-// INVARIANTS: Every shell path mount reuses the shell permission/audience; client mounts receive only the allowlisted
-//             props; reporting/finance/admin areas without a feature render the explicit unavailable placeholder.
+// INVARIANTS: Every shell path mount reuses the shell permission/audience (M-069 deliberately gates reads on task:read
+//             instead of task:comment); client mounts receive only the allowlisted props; every feature path is mounted.
 // END_MODULE_CONTRACT
 
 // START_MODULE_MAP
-// shellLabel/shellDescription -> route-owned labels from the M-008 catalogue
+// shellLabel -> route-owned labels from the M-008 catalogue
 // renderWorkbench -> M-050 WorkbenchViewModel for manager/developer/support/tasks paths
 // renderEditor -> M-051 EntityEditorFactory for /editor/<entityType>/<entityId> deep links
 // renderClientPortal -> M-052 ClientPortal behind assertClientSurfaceProps
-// renderUnavailable -> explicit no-feature placeholder for reporting/finance/admin/projects/service desk
+// renderProjects -> M-068 ProjectsWorkspace with the project/RFC adapter
+// renderServiceDesk -> M-069 ServiceDeskWorkspace with the problem adapter
+// renderFinance -> M-070 FinanceWorkspace with the overview/billing/payroll entry section
+// renderAdmin -> M-071 AdminWorkspace with the users/audit entry tab
 // buildRuntimeRoutes -> ordered runtime route catalogue (specific routes first, catch-all last)
 // END_MODULE_MAP
 
@@ -20,7 +23,10 @@
 // - Map the three workbench paths plus /tasks to the real M-050 workbench.
 // - Map /editor/<type>/<id> to the real M-051 factory with a per-entity permission, and deny unknown entity types.
 // - Map the client workspace/portal paths to the real M-052 portal with a prop-level redaction assertion.
-// - Map finance/reporting/admin/project/service-desk paths to a typed "not yet available" surface; no data is faked.
+// - Replace every "not yet available" placeholder with the real feature mounts: M-068 /projects, M-069 /service-desk,
+//   M-070 /workspace/finance + /finance/billing + /finance/payroll (initialSection) and M-071 /workspace/admin +
+//   /admin/users + /admin/audit (initialTab). Permissions stay the shell gates (billing = rate:read, payroll/finance
+//   workspace = payroll:read, admin = user:manage); M-069 reads on task:read so read-only staff need no comment grant.
 // END_CHANGE_SUMMARY
 
 import type { ReactNode } from "react";
@@ -30,12 +36,15 @@ import {
   resolveLandingPath,
   type IdentityPermission,
 } from "../shell/index";
+import { AdminWorkspace } from "../features/admin/index";
 import { ClientPortal } from "../features/client-portal/index";
 import { WorkbenchViewModel, type WorkbenchRole } from "../features/dashboard/index";
 import { EntityEditorFactory, type EditorEntityType } from "../features/editors/index";
+import { FinanceWorkspace } from "../features/finance/index";
+import { ProjectsWorkspace } from "../features/projects/index";
+import { ServiceDeskWorkspace } from "../features/support-desk/index";
 import { assertClientSurfaceProps, matchRuntimePath } from "./guards";
 import type { RuntimePathMatch, RuntimeRoute, RuntimeRouteContext } from "./model";
-import { RuntimeUnavailableFeature } from "./surfaces";
 
 const EDITOR_ENTITY_PERMISSIONS: Readonly<Record<EditorEntityType, IdentityPermission>> = Object.freeze({
   task: "task:read",
@@ -47,10 +56,6 @@ const EDITOR_ENTITY_PERMISSIONS: Readonly<Record<EditorEntityType, IdentityPermi
 
 function shellLabel(path: string, fallback: string): string {
   return findRoute(path, APP_ROUTES)?.title ?? fallback;
-}
-
-function shellDescription(path: string, fallback: string): string {
-  return findRoute(path, APP_ROUTES)?.description ?? fallback;
 }
 
 function renderWorkbench(path: string, fallbackTitle: string) {
@@ -96,9 +101,49 @@ function renderClientPortal() {
   };
 }
 
-function renderUnavailable(module: string, title: string, description: string) {
-  return (): ReactNode => (
-    <RuntimeUnavailableFeature module={module} title={title} description={description} />
+function renderProjects(path: string, fallbackTitle: string) {
+  return (_match: RuntimePathMatch, context: RuntimeRouteContext): ReactNode => (
+    <ProjectsWorkspace
+      actor={context.actor}
+      api={context.adapters.projects}
+      queryClient={context.queryClient}
+      title={shellLabel(path, fallbackTitle)}
+    />
+  );
+}
+
+function renderServiceDesk(path: string, fallbackTitle: string) {
+  return (_match: RuntimePathMatch, context: RuntimeRouteContext): ReactNode => (
+    <ServiceDeskWorkspace
+      actor={context.actor}
+      api={context.adapters.serviceDesk}
+      queryClient={context.queryClient}
+      title={shellLabel(path, fallbackTitle)}
+    />
+  );
+}
+
+function renderFinance(path: string, fallbackTitle: string, initialSection: "overview" | "billing" | "payroll") {
+  return (_match: RuntimePathMatch, context: RuntimeRouteContext): ReactNode => (
+    <FinanceWorkspace
+      actor={context.actor}
+      api={context.adapters.finance}
+      queryClient={context.queryClient}
+      title={shellLabel(path, fallbackTitle)}
+      initialSection={initialSection}
+    />
+  );
+}
+
+function renderAdmin(path: string, fallbackTitle: string, initialTab: "users" | "jobs" | "audit") {
+  return (_match: RuntimePathMatch, context: RuntimeRouteContext): ReactNode => (
+    <AdminWorkspace
+      actor={context.actor}
+      api={context.adapters.admin}
+      queryClient={context.queryClient}
+      title={shellLabel(path, fallbackTitle)}
+      initialTab={initialTab}
+    />
   );
 }
 
@@ -222,106 +267,75 @@ export function buildRuntimeRoutes(): readonly RuntimeRoute[] {
     defineRoute({
       id: "finance-workspace",
       path: "/workspace/finance",
-      kind: "unavailable",
-      module: "M-053",
+      kind: "finance",
+      module: "M-070",
       audience: "finance",
       permission: "payroll:read",
-      render: renderUnavailable(
-        "M-053",
-        shellLabel("/workspace/finance", "Рабочее место финансов"),
-        shellDescription("/workspace/finance", "Billing-сводки и финансовый контроль."),
-      ),
+      render: renderFinance("/workspace/finance", "Рабочее место финансов", "overview"),
     }),
     defineRoute({
       id: "finance-billing",
       path: "/finance/billing",
-      kind: "unavailable",
-      module: "M-053",
+      kind: "finance",
+      module: "M-070",
       audience: "finance",
       permission: "rate:read",
-      render: renderUnavailable(
-        "M-053",
-        shellLabel("/finance/billing", "Биллинг"),
-        shellDescription("/finance/billing", "Финансовый раздел подключается отдельным модулем."),
-      ),
+      render: renderFinance("/finance/billing", "Биллинг", "billing"),
     }),
     defineRoute({
       id: "finance-payroll",
       path: "/finance/payroll",
-      kind: "unavailable",
-      module: "M-032",
+      kind: "finance",
+      module: "M-070",
       audience: "finance",
       permission: "payroll:read",
-      render: renderUnavailable(
-        "M-032",
-        shellLabel("/finance/payroll", "Зарплаты"),
-        shellDescription("/finance/payroll", "Payroll-раздел подключается отдельным модулем."),
-      ),
+      render: renderFinance("/finance/payroll", "Зарплаты", "payroll"),
     }),
     defineRoute({
       id: "admin-workspace",
       path: "/workspace/admin",
-      kind: "unavailable",
-      module: "M-054",
+      kind: "admin",
+      module: "M-071",
       audience: "admin",
       permission: "user:manage",
-      render: renderUnavailable(
-        "M-054",
-        shellLabel("/workspace/admin", "Панель администратора"),
-        shellDescription("/workspace/admin", "Управление доступом и операционное состояние."),
-      ),
+      render: renderAdmin("/workspace/admin", "Панель администратора", "users"),
     }),
     defineRoute({
       id: "admin-users",
       path: "/admin/users",
-      kind: "unavailable",
-      module: "M-054",
+      kind: "admin",
+      module: "M-071",
       audience: "admin",
       permission: "user:manage",
-      render: renderUnavailable(
-        "M-054",
-        shellLabel("/admin/users", "Пользователи и доступ"),
-        shellDescription("/admin/users", "Административный раздел подключается отдельным модулем."),
-      ),
+      render: renderAdmin("/admin/users", "Пользователи и доступ", "users"),
     }),
     defineRoute({
       id: "admin-audit",
       path: "/admin/audit",
-      kind: "unavailable",
-      module: "M-054",
+      kind: "admin",
+      module: "M-071",
       audience: "admin",
       permission: "user:manage",
-      render: renderUnavailable(
-        "M-054",
-        shellLabel("/admin/audit", "Аудит"),
-        shellDescription("/admin/audit", "Раздел аудита подключается отдельным модулем."),
-      ),
+      render: renderAdmin("/admin/audit", "Аудит", "audit"),
     }),
     defineRoute({
       id: "projects",
       path: "/projects",
-      kind: "unavailable",
-      module: "M-020",
+      kind: "projects",
+      module: "M-068",
       audience: "employee",
       permission: "project:read",
-      render: renderUnavailable(
-        "M-020",
-        shellLabel("/projects", "Проекты"),
-        shellDescription("/projects", "Раздел проектов подключается отдельным модулем."),
-      ),
+      render: renderProjects("/projects", "Проекты"),
     }),
     defineRoute({
       id: "service-desk",
       path: "/service-desk",
-      kind: "unavailable",
-      module: "M-022",
+      kind: "service-desk",
+      module: "M-069",
       audience: "employee",
-      permission: "task:comment",
-      render: renderUnavailable(
-        "M-022",
-        shellLabel("/service-desk", "Сервис-деск"),
-        shellDescription("/service-desk", "Раздел обращений подключается отдельным модулем."),
-      ),
+      // Reads need task:read only; write actions stay gated on task:update inside M-069.
+      permission: "task:read",
+      render: renderServiceDesk("/service-desk", "Сервис-деск"),
     }),
   );
 

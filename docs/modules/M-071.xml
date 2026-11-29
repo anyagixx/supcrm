@@ -1,0 +1,41 @@
+<M-071 NAME="AdminWorkspace" TYPE="UI_COMPONENT" STATUS="done">
+  <purpose>Provide administrative screens: users, access explanation, scheduled jobs and the audit trail.</purpose>
+  <path>apps/web/src/features/admin/index.tsx</path>
+  <source-path>apps/web/src/features/admin/index.tsx</source-path>
+  <test-path>apps/web/src/features/admin/index.test.tsx</test-path>
+  <depends>M-008,M-054,M-055,M-065</depends>
+  <verification-ref>V-M-071</verification-ref>
+
+  <annotations>
+    <symbol-AdminWorkspace PURPOSE="Render users with roles, status and access explanations." />
+    <symbol-JobsPanel PURPOSE="Render scheduled jobs and runs with state and bounded error codes." />
+    <symbol-AuditPanel PURPOSE="Render the audit trail with filters and read-only detail." />
+  </annotations>
+
+  <contract>
+    <purpose>Provide administrative screens: users, access explanation, scheduled jobs and the audit trail.</purpose>
+    <inputs>
+      <param name="actor" type="ActorDto" description="Administrator actor with user:manage." />
+      <param name="api" type="AdminApi" description="Injected typed client for admin reads and job operations." />
+    </inputs>
+    <outputs>
+      <param name="screen" type="ReactNode" description="Admin console with explain-access and operational controls." />
+      <param name="audit" type="AdminAuditEvent" description="Payload-free markers for mounted panels and operations." />
+    </outputs>
+    <errors>
+      <error code="ADMINWORKSPACE_INVALID_INPUT" description="Missing actor, user id or malformed filter." />
+      <error code="ADMINWORKSPACE_POLICY_VIOLATION" description="Actor lacks user:manage or the operation is denied." />
+    </errors>
+    <invariants>
+      <invariant-1>Passwords, tokens and hashes never render; only vault references are displayed as such.</invariant-1>
+      <invariant-2>Job operations are idempotent and refusals stay typed.</invariant-2>
+    </invariants>
+  </contract>
+
+  <notes>
+    <note-0>Implementation evidence: 19 Bun tests; users, access explanation, jobs rerun/enable and audit screens verified.</note-0>
+    <note-1>Replaces the M-066 placeholders for /workspace/admin, /admin/users and /admin/audit.</note-1>
+  </notes>
+  <CrossLink to="UC-003" relation="implements" />
+  <CrossLink to="UC-001" relation="implements" />
+</M-071>

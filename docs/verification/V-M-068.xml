@@ -1,0 +1,26 @@
+<V-M-068 MODULE="M-068" PRIORITY="high" STATUS="done">
+  <test-files>
+    <file>apps/web/src/features/projects/index.test.tsx</file>
+  </test-files>
+
+  <module-checks>
+    <check-1>bun test apps/web/src/features/projects/index.test.tsx</check-1>
+    <check-2>bun run typecheck</check-2>
+  </module-checks>
+
+  <scenarios>
+    <scenario-1 kind="success">The project list renders rows from the injected API and opens a project detail.</scenario-1>
+    <scenario-2 kind="failure">A forbidden status action renders a typed refusal and changes nothing.</scenario-2>
+    <scenario-3 kind="side-effect">A committed status change refreshes the project and emits a payload-free marker.</scenario-3>
+  </scenarios>
+
+  <required-log-markers>
+    <marker-1>[ProjectsWorkspace][ProjectsWorkspace][BLOCK_MOUNT_LIST]</marker-1>
+    <marker-2>[ProjectsWorkspace][ProjectDetail][BLOCK_COMMIT_STATUS]</marker-2>
+  </required-log-markers>
+
+  <notes>
+    <note-1>Assert typed errors and observable state, never only "did not throw".</note-1>
+    <note-2>No secrets or raw personal/payroll payloads may appear in test logs.</note-2>
+  </notes>
+</V-M-068>
