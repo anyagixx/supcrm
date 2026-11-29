@@ -79,10 +79,11 @@ billing/payroll notification kinds (no dump sender exists).
 
 - URL: http://2.29.123.24 (plain HTTP on port 80; Caddy in front of API + web)
 - Stack: `deploy/docker-compose.yml` — PostgreSQL 16, one-shot migrate + seed, API, web (Vite build served by Caddy), Caddy
-- Data: deterministic `sup-stand-v1` seed, 76,179 rows / 63 tables, 720 tasks across all 12 statuses, 24 months of work, billing, payroll, leave, problems, comments
+- Data: deterministic `sup-stand-v1` seed, 77,682 rows / 64 tables, 720 tasks across all 12 statuses, 24 months of work, billing, payroll, leave, problems, comments; ledger aggregates reconcile exactly to the finance views
 - Demo logins (password `sup-stand-2026`, see `deploy/README.md`): `demo.manager`, `demo.developer`, `demo.support`, `demo.client`, `demo.finance`, `demo.admin`
 - Health: `/healthz`, `/readyz`; API under `/api/v1`; smoke: `BASE_URL=http://2.29.123.24 SUP_DEMO_PASSWORD=sup-stand-2026 ./deploy/smoke.sh` → **18/18 checks pass**
-- Reset: `docker compose -f deploy/docker-compose.yml run --rm seed` (idempotent; recreates the same dataset)
+- Reset: destructive volume reset then `migrate` + `seed` (the seed is upsert-only and the ledger row set changed; a plain re-seed is not sufficient)
+- Technical-debt closure: Phases 1–14 complete (57/57 modules), including audit read, ledger reconciliation, directory names, migration 017 persistence gaps, 12 ported reports and stand billing wiring
 
 Operational notes:
 - The stand runs on a 2 vCPU / 3.7 GB VPS with the image built on the host; deploy by rsyncing the repo to `/opt/supcrm/app` and running compose.

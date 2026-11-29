@@ -34,8 +34,8 @@
   </contract>
 
   <notes>
-    <note-0>Implementation evidence: 25 Bun tests (17 pure + 8 live), a deterministic plan hash and 76,179 rows across 63 tables at the large profile; live verification runs 101 checks including status distributions, ledger reversal nets and payroll reconciliation.</note-0>
-    <note-00>Deferred: real argon2 password hashes for printed demo credentials (stand wiring), cloud prices, file metadata, notes, audit/outbox rows, derived ledger aggregates and the circular primary-database link.</note-00>
+    <note-0>Implementation evidence: 27 Bun tests (18 pure + 9 live), a deterministic plan hash and 77,682 rows across 64 tables at the large profile; live verification runs 110 checks including status distributions, ledger reversal nets, ledger aggregate-vs-movement balance and exact income/expense reconciliation.</note-0>
+    <note-00>Deferred: real argon2 password hashes for printed demo credentials (stand wiring), cloud prices, file metadata, notes, audit/outbox rows and the circular primary-database link. Derived ledger aggregates are no longer deferred: the seed materialises them for the two finance registers M-033 reads.</note-00>
     <note-1>Synthetic Russian-language data only; no 1C infobase export is used or required.</note-1>
     <note-2>Demo credentials are printed once by the CLI and never committed.</note-2>
     <note-3>Seed verification reuses the M-056 golden scenario and M-053 fixture expectations where applicable.</note-3>

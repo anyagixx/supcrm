@@ -1379,17 +1379,18 @@ function toPaymentRow(value: unknown): FinancePaymentRow {
   });
 }
 
+function isFinanceLedgerRegister(value: unknown): value is LedgerRegisterName {
+  return (
+    value === FINANCE_REVENUE_LEDGER_REGISTER ||
+    value === FINANCE_COST_LEDGER_REGISTER
+  );
+}
+
 function toLedgerTurnoverRow(value: unknown): FinanceLedgerTurnoverRow {
   const record = requireRecord(value, "ledgerTurnoverRow");
   const register = record["register"];
-  if (
-    register !== FINANCE_REVENUE_LEDGER_REGISTER &&
-    register !== FINANCE_COST_LEDGER_REGISTER
-  ) {
-    failInvalid(
-      "ledgerTurnoverRow.register",
-      "must be a confirmed finance register.",
-    );
+  if (typeof register !== "string" || !isFinanceLedgerRegister(register)) {
+    failInvalid("ledgerTurnoverRow.register", "must be a confirmed finance register.");
   }
   return Object.freeze({
     register: register as LedgerRegisterName,
@@ -2456,7 +2457,13 @@ export function createFinanceViews(
           if (!Array.isArray(rows)) {
             failInvalid("ledger.rows", "must be an array.");
           }
-          return Object.freeze(rows.map((row) => toLedgerTurnoverRow(row)));
+          // The ledger port returns every posted register; reconciliation consumes only the confirmed
+          // finance registers and ignores the operational ones (payment/detail registers) by design.
+          const financeRows = rows.filter((row) => {
+            const register = (row as { register?: unknown }).register;
+            return typeof register === "string" && isFinanceLedgerRegister(register);
+          });
+          return Object.freeze(financeRows.map((row) => toLedgerTurnoverRow(row)));
         })
         .catch((error: unknown) => {
           if (isFinanceViewsError(error)) {

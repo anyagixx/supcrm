@@ -26,6 +26,7 @@ import {
   type SeedVerificationReport,
   type VerifySeedOptions,
 } from "./contract";
+import { centsToMoney } from "./random";
 
 interface ResolvedVerifier {
   readonly executor: PgExecutor;
@@ -169,16 +170,39 @@ async function checkLedger(
 
   const scalars = await executor.query<{
     imbalanced: string;
+    aggregate_mismatch: string;
     postings: string;
     reversals: string;
     reversed_recorders: string;
   }>(
     `SELECT
        (SELECT count(*) FROM (
-          SELECT recorder_id FROM public.ledger_movements WHERE tenant_id = $1
-           GROUP BY recorder_id
-          HAVING bool_or(entry_kind = 'reversal') AND sum((resources->>'Сумма')::numeric) <> 0
+          SELECT m.recorder_id, m.register, r.key
+            FROM public.ledger_movements AS m, jsonb_each_text(m.resources) AS r(key, value)
+           WHERE m.tenant_id = $1
+           GROUP BY m.recorder_id, m.register, r.key
+          HAVING bool_or(m.entry_kind = 'reversal') AND sum((r.value)::numeric) <> 0
         ) AS imbalanced)::text AS imbalanced,
+       (SELECT count(*) FROM (
+          SELECT coalesce(mv.register, ag.register) AS register,
+                 coalesce(mv.resource, ag.resource) AS resource
+            FROM (
+              SELECT m.register, r.key AS resource, sum((r.value)::numeric) AS net
+                FROM public.ledger_movements AS m, jsonb_each_text(m.resources) AS r(key, value)
+               WHERE m.tenant_id = $1
+                 AND m.register IN ('ПотериПоЛУВР', 'РасчетныйЛист')
+               GROUP BY m.register, r.key
+            ) AS mv
+            FULL OUTER JOIN (
+              SELECT a.register, r.key AS resource,
+                     sum((r.value->>'receipt')::numeric - (r.value->>'expense')::numeric) AS net
+                FROM public.ledger_aggregates AS a, jsonb_each(a.resources) AS r(key, value)
+               WHERE a.tenant_id = $1
+                 AND a.register IN ('ПотериПоЛУВР', 'РасчетныйЛист')
+               GROUP BY a.register, r.key
+            ) AS ag ON ag.register = mv.register AND ag.resource = mv.resource
+           WHERE coalesce(mv.net, 0) <> coalesce(ag.net, 0)
+        ) AS aggregate_mismatch)::text AS aggregate_mismatch,
        (SELECT count(*) FROM public.ledger_movements WHERE tenant_id = $1 AND entry_kind = 'posting')::text AS postings,
        (SELECT count(*) FROM public.ledger_movements WHERE tenant_id = $1 AND entry_kind = 'reversal')::text AS reversals,
        (SELECT count(DISTINCT recorder_id) FROM public.ledger_movements WHERE tenant_id = $1 AND entry_kind = 'reversal')::text AS reversed_recorders`,
@@ -190,7 +214,14 @@ async function checkLedger(
     "ledger:reversed-recorders-net-zero",
     "0",
     String(Number(row?.imbalanced ?? "0")),
-    "every recorder carrying a reversal must net to exactly zero",
+    "every (recorder, register, resource) carrying a reversal must net to exactly zero",
+  );
+  addCheck(
+    checks,
+    "ledger:aggregate-vs-movements",
+    "0",
+    String(Number(row?.aggregate_mismatch ?? "0")),
+    "period/dimension aggregates must equal the net of their movements",
   );
   addCheck(
     checks,
@@ -209,6 +240,89 @@ async function checkLedger(
     "ledger:reversed-recorders",
     String(expectations.ledger.reversedRecorderCount),
     String(Number(row?.reversed_recorders ?? "0")),
+  );
+}
+
+// START_CONTRACT: checkReconciliation
+// INPUTS: The seeded tenant, the plan's reconciliation targets and the shared check list.
+// OUTPUTS: Two checks that compare the M-033 revenue/cost view totals with the ledger aggregate net.
+// ERRORS: Database failures surface through verifySeed as DEMOSEED_VERIFICATION_FAILED.
+// INVARIANTS: tolerance is exactly zero; the period spans every seeded LUVr/payslip document.
+// END_CONTRACT: checkReconciliation
+async function checkReconciliation(
+  executor: PgExecutor,
+  tenantId: string,
+  expectations: SeedExpectations,
+  checks: SeedCheck[],
+): Promise<boolean> {
+  const { periodFrom, periodTo } = expectations.reconciliation;
+  const result = await executor.query<Record<string, string>>(
+    `SELECT
+       (SELECT coalesce(sum(COALESCE(l.amount, round(l.client_minutes::numeric * COALESCE(l.rate, t.rate) / 60, 2))), 0)
+          FROM public.timesheet_lines AS l
+          JOIN public.timesheets AS t ON t.id = l.timesheet_id AND t.tenant_id = l.tenant_id
+         WHERE t.tenant_id = $1 AND t.is_deleted = FALSE AND l.task_id IS NOT NULL
+           AND (COALESCE(l.billing_at, t.document_at) AT TIME ZONE 'UTC')::date >= $2::date
+           AND (COALESCE(l.billing_at, t.document_at) AT TIME ZONE 'UTC')::date <= $3::date)::text AS view_income,
+       (SELECT coalesce(sum(l.base_amount + l.bonus_amount + l.fixed_allocation), 0)
+          FROM public.payslip_lines AS l
+          JOIN public.payslips AS p ON p.id = l.payslip_id AND p.tenant_id = l.tenant_id
+         WHERE p.tenant_id = $1 AND p.is_deleted = FALSE
+           AND l.task_id IS NOT NULL AND l.client_id IS NOT NULL
+           AND p.period_to >= $2::date AND p.period_to <= $3::date)::text AS view_expense,
+       (SELECT coalesce(sum((r.value->>'receipt')::numeric - (r.value->>'expense')::numeric), 0)
+          FROM public.ledger_aggregates AS a, jsonb_each(a.resources) AS r(key, value)
+         WHERE a.tenant_id = $1 AND a.register = 'ПотериПоЛУВР' AND r.key = 'Выставлено'
+           AND (a.period AT TIME ZONE 'UTC')::date >= $2::date
+           AND (a.period AT TIME ZONE 'UTC')::date <= $3::date)::text AS ledger_income,
+       (SELECT coalesce(sum((r.value->>'receipt')::numeric - (r.value->>'expense')::numeric), 0)
+          FROM public.ledger_aggregates AS a, jsonb_each(a.resources) AS r(key, value)
+         WHERE a.tenant_id = $1 AND a.register <> 'ПотериПоЛУВР'
+           AND r.key IN ('Сумма', 'СуммаБонусная', 'СуммаФиксированная')
+           AND (a.period AT TIME ZONE 'UTC')::date >= $2::date
+           AND (a.period AT TIME ZONE 'UTC')::date <= $3::date)::text AS ledger_expense`,
+    [tenantId, periodFrom, periodTo],
+  );
+  const row = result.rows[0];
+  const viewIncome = numericToCents(row?.["view_income"] ?? "0");
+  const viewExpense = numericToCents(row?.["view_expense"] ?? "0");
+  const ledgerIncome = numericToCents(row?.["ledger_income"] ?? "0");
+  const ledgerExpense = numericToCents(row?.["ledger_expense"] ?? "0");
+  const incomeDifference = viewIncome - ledgerIncome;
+  const expenseDifference = viewExpense - ledgerExpense;
+  addCheck(
+    checks,
+    "reconciliation:income",
+    "0.00",
+    centsToMoney(incomeDifference),
+    `view=${centsToMoney(viewIncome)} ledger=${centsToMoney(ledgerIncome)} period=${periodFrom}..${periodTo}`,
+  );
+  addCheck(
+    checks,
+    "reconciliation:expense",
+    "0.00",
+    centsToMoney(expenseDifference),
+    `view=${centsToMoney(viewExpense)} ledger=${centsToMoney(ledgerExpense)} period=${periodFrom}..${periodTo}`,
+  );
+  addCheck(
+    checks,
+    "reconciliation:view-income",
+    expectations.reconciliation.income,
+    centsToMoney(viewIncome),
+    "the finance revenue view must match the plan-derived target",
+  );
+  addCheck(
+    checks,
+    "reconciliation:view-expense",
+    expectations.reconciliation.expense,
+    centsToMoney(viewExpense),
+    "the finance cost view must match the plan-derived target",
+  );
+  return (
+    incomeDifference === 0n &&
+    expenseDifference === 0n &&
+    viewIncome === numericToCents(expectations.reconciliation.income) &&
+    viewExpense === numericToCents(expectations.reconciliation.expense)
   );
 }
 
@@ -296,7 +410,7 @@ async function checkLeaveBalances(
 
 const ISOLATION_TABLES = Object.freeze([
   "employees", "counterparties", "projects", "rfcs", "tasks", "work_entries",
-  "timesheets", "payslips", "comments", "notifications", "ledger_movements", "job_runs",
+  "timesheets", "payslips", "comments", "notifications", "ledger_movements", "ledger_aggregates", "job_runs",
 ] as const);
 
 async function checkTenantIsolation(
@@ -369,6 +483,7 @@ export async function verifySeed(options: VerifySeedOptions): Promise<SeedVerifi
   const expectations = options.expectations ?? plan.expectations;
   const resolved = await resolveVerifier(options);
   const checks: SeedCheck[] = [];
+  let reconciled = false;
   try {
     const tenantId = plan.mainTenant.tenantId;
     await checkTableCounts(resolved.executor, tenantId, expectations, checks);
@@ -376,6 +491,7 @@ export async function verifySeed(options: VerifySeedOptions): Promise<SeedVerifi
     await checkLedger(resolved.executor, tenantId, expectations, checks);
     await checkAggregateScalars(resolved.executor, tenantId, expectations, checks);
     await checkLeaveBalances(resolved.executor, tenantId, expectations, checks);
+    reconciled = await checkReconciliation(resolved.executor, tenantId, expectations, checks);
     await checkTenantIsolation(resolved.executor, plan.isolationTenant.tenantId, checks);
     await checkSeededTenantScope(resolved.executor, plan, checks);
   } catch (error) {
@@ -399,6 +515,8 @@ export async function verifySeed(options: VerifySeedOptions): Promise<SeedVerifi
     expectedRows: Object.values(expectations.counts).reduce((total, value) => total + value, 0),
     ledgerRegisters: expectations.ledger.registers.length,
     payrollPayslips: expectations.payroll.payslips,
+    reconciliationChecks: checks.filter((check) => check.name.startsWith("reconciliation:")).length,
+    reconciled: reconciled ? 1 : 0,
   };
   const report: SeedVerificationReport = Object.freeze({
     ok: failures.length === 0,
@@ -410,7 +528,7 @@ export async function verifySeed(options: VerifySeedOptions): Promise<SeedVerifi
     totals: Object.freeze(totals),
   });
   options.logger?.info(
-    `${SEED_LOG_MARKERS.verifier} verified tables=${String(totals["tables"])} checks=${String(totals["checks"])} failures=${String(failures.length)}`,
+    `${SEED_LOG_MARKERS.verifier} verified tables=${String(totals["tables"])} checks=${String(totals["checks"])} failures=${String(failures.length)} reconciled=${reconciled ? "true" : "false"}`,
   );
   if (!report.ok && options.throwOnFailure === true) {
     throw new DemoSeedError(

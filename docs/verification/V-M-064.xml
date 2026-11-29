@@ -11,7 +11,7 @@
   <scenarios>
     <scenario-1 kind="success">The seeded dataset reports the expected counts and status distribution for the large profile.</scenario-1>
     <scenario-2 kind="failure">A re-run with the same seed key refuses to duplicate rows and reports an idempotent result.</scenario-2>
-    <scenario-3 kind="side-effect">Ledger balances after seeding reconcile to zero for posted and reversed documents.</scenario-3>
+    <scenario-3 kind="side-effect">Ledger aggregates balance against movements and the finance view totals reconcile exactly to the posted ledger for the seeded period.</scenario-3>
     <scenario-4 kind="failure">Verification fails when an expected count is tampered with, with an actionable diagnostic.</scenario-4>
   </scenarios>
 

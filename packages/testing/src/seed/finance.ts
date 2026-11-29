@@ -706,9 +706,12 @@ export function seedTimesheets(builder: SeedBuilder): void {
       const index = sheetIndex;
       sheetIndex += 1;
       const timesheetId = builder.uuid("timesheets", `${month}-${client.index}`);
-      const status = TS_STATUSES[index % TS_STATUSES.length] ?? TS_STATUSES[0];
+      // Every LUVr that reaches the finance view is posted: the M-033 revenue projection reads the
+      // document lines without a posting filter, so a draft document would contribute revenue that the
+      // posted register cannot carry. The workflow status therefore stays inside the posted statuses.
+      const status = POSTED_TIMESHEET_STATUSES[index % POSTED_TIMESHEET_STATUSES.length] ?? TS_STATUSES[3];
       const type = index % 11 === 0 ? "Коррекционный" : index % 13 === 0 ? "ДляАкта" : "Первичка";
-      const posted = POSTED_TIMESHEET_STATUSES.includes(status);
+      const posted = true;
       const rate = contractRate(builder, client.index, month);
       const clientTasks = tasksByClient.get(client.index) ?? [];
       const clientRfcs = rfcsByClient.get(client.index) ?? [];
@@ -882,8 +885,15 @@ export function seedPayslips(builder: SeedBuilder): void {
     for (const employee of builder.employees) {
       const current = index;
       index += 1;
-      const status = PS_STATUSES[current % PS_STATUSES.length] ?? PS_STATUSES[0];
-      const posted = POSTED_PAYSLIP_STATUSES.includes(status);
+      // Every payslip that the M-033 cost projection reads is posted; the projection has no posting
+      // filter, so an unposted payslip would contribute cost that the РасчетныйЛист register cannot carry.
+      const status = POSTED_PAYSLIP_STATUSES[current % POSTED_PAYSLIP_STATUSES.length] ?? PS_STATUSES[2];
+      const posted = true;
+      // Deliberate finance correction: every seventh payslip of the 2024 history is reversed. Its posting
+      // plus reversal net to zero per register and the payslip is soft-deleted, so the document-based view
+      // and the ledger agree on the un-reversed totals. The 2025 LUVr period stays intact: its full view
+      // totals are the ones the reconciliation reports.
+      const reversed = month < "2025-01" && current % 7 === 0;
       const payslipId = builder.uuid("payslips", `${employee.index}-${month}`);
       const rate = month >= "2025-07"
         ? centsToMoney((moneyToCents(employee.monthlyRate) * 112n) / 100n)
@@ -963,6 +973,7 @@ export function seedPayslips(builder: SeedBuilder): void {
         status,
         posted,
         posted_at: posted ? instantAt(addDays(monthEnd(month), 1), 10, 0) : null,
+        is_deleted: reversed,
         source_key: `ps-${padNumber(employee.index + 1, 2)}-${month}`,
         rate,
         fixed_pay: fixed,
@@ -986,9 +997,9 @@ export function seedPayslips(builder: SeedBuilder): void {
 
   builder.addTable(
     "payslips",
-    ["id", "tenant_id", "created_at", "updated_at", "human_number", "employee_id", "period_from", "period_to", "document_at", "status", "posted", "posted_at", "source_key", "rate", "fixed_pay", "bonus_coefficient", "bonus_client_minutes", "amount", "responsible", "executor", "author", "curator", "bonus", "fixed", "rfc", "partnership", "vacation_pay", "fixed_allocation", "line_total"],
+    ["id", "tenant_id", "created_at", "updated_at", "human_number", "employee_id", "period_from", "period_to", "document_at", "status", "posted", "posted_at", "is_deleted", "source_key", "rate", "fixed_pay", "bonus_coefficient", "bonus_client_minutes", "amount", "responsible", "executor", "author", "curator", "bonus", "fixed", "rfc", "partnership", "vacation_pay", "fixed_allocation", "line_total"],
     [],
-    rowsFor(["id", "tenant_id", "created_at", "updated_at", "human_number", "employee_id", "period_from", "period_to", "document_at", "status", "posted", "posted_at", "source_key", "rate", "fixed_pay", "bonus_coefficient", "bonus_client_minutes", "amount", "responsible", "executor", "author", "curator", "bonus", "fixed", "rfc", "partnership", "vacation_pay", "fixed_allocation", "line_total"], payslipRows),
+    rowsFor(["id", "tenant_id", "created_at", "updated_at", "human_number", "employee_id", "period_from", "period_to", "document_at", "status", "posted", "posted_at", "is_deleted", "source_key", "rate", "fixed_pay", "bonus_coefficient", "bonus_client_minutes", "amount", "responsible", "executor", "author", "curator", "bonus", "fixed", "rfc", "partnership", "vacation_pay", "fixed_allocation", "line_total"], payslipRows),
   );
   builder.addTable(
     "payslip_lines",
@@ -1002,11 +1013,53 @@ export function seedPayslips(builder: SeedBuilder): void {
 // Ledger
 // ---------------------------------------------------------------------------
 
+interface LedgerDimensionDraft {
+  readonly name: string;
+  readonly type: string;
+  readonly id: string | null;
+}
+
+interface LedgerMovementDraft {
+  readonly naturalKey: string;
+  readonly register: string;
+  readonly recorderKind: string;
+  readonly recorderId: string;
+  readonly lineNumber: number;
+  readonly period: string;
+  readonly dimensions: readonly LedgerDimensionDraft[];
+  readonly resources: Readonly<Record<string, string>>;
+  readonly recordedAt: string;
+  /** True when the whole recorder is corrected: every register posting gets a compensating row. */
+  readonly fullyReversed: boolean;
+}
+
+function serializeDimensions(dimensions: readonly LedgerDimensionDraft[]): string {
+  return dimensions.map((dimension) => `${dimension.name}=${dimension.type}:${dimension.id ?? ""}`).join(",");
+}
+
+function centsOf(value: string): bigint {
+  return moneyToCents(value);
+}
+
+function addAmounts(...values: readonly string[]): string {
+  return addCents(...values);
+}
+
+function subtractAmounts(left: string, right: string): string {
+  return addCents(left, negateMoney(right));
+}
+
+function negateResources(resources: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
+  const negated: Record<string, string> = {};
+  for (const [name, value] of Object.entries(resources)) {
+    negated[name] = negateMoney(value);
+  }
+  return negated;
+}
+
 export function seedLedger(builder: SeedBuilder): void {
   const tenant = builder.mainTenantId;
   const registerRows: Readonly<Record<string, SeedCell | undefined>>[] = [];
-  const movementRows: Readonly<Record<string, SeedCell | undefined>>[] = [];
-  const employees = new Map(builder.employees.map((employee) => [employee.id, employee]));
 
   for (const name of LEDGER_REGISTER_NAMES) {
     const definition = LEDGER_REGISTERS[name];
@@ -1032,113 +1085,330 @@ export function seedLedger(builder: SeedBuilder): void {
     });
   }
 
-  const timesheets = builder.tables.find((table) => table.table === "timesheets");
-  let postingIndex = 0;
-  for (const row of timesheets?.rows ?? []) {
-    if (row["posted"] !== true) {
-      continue;
+  const tableRows = (table: string): readonly Readonly<Record<string, SeedCell>>[] =>
+    builder.tables.find((entry) => entry.table === table)?.rows ?? [];
+  const linesBy = (table: string, key: string): Map<string, readonly Readonly<Record<string, SeedCell>>[]> => {
+    const grouped = new Map<string, Readonly<Record<string, SeedCell>>[]>();
+    for (const row of tableRows(table)) {
+      const id = String(row[key]);
+      const bucket = grouped.get(id) ?? [];
+      bucket.push(row);
+      grouped.set(id, bucket);
     }
+    return grouped;
+  };
+
+  const timesheets = tableRows("timesheets");
+  const timesheetLinesBySheet = linesBy("timesheet_lines", "timesheet_id");
+  const payslips = tableRows("payslips");
+  const payslipLinesBySlip = linesBy("payslip_lines", "payslip_id");
+
+  const movements: LedgerMovementDraft[] = [];
+  const addPosting = (draft: LedgerMovementDraft): void => {
+    movements.push(Object.freeze(draft));
+  };
+
+  // -------------------------------------------------------------------------
+  // LUVr -> ПотериПоЛУВР / ПотериПоЛУВРДетали / conditional ОплатаПоRFC
+  // -------------------------------------------------------------------------
+  let timesheetIndex = 0;
+  for (const row of timesheets) {
     const timesheetId = String(row["id"]);
     const clientId = String(row["client_id"]);
     const projectId = typeof row["project_id"] === "string" ? row["project_id"] : null;
-    const period = String(row["period_end"]);
-    const earned = String(row["earned"]);
-    const hours = String(row["total_hours"]);
-    const movementId = builder.uuid("ledger_movements", `ts-${postingIndex}`);
-    const reversed = postingIndex % 5 === 0;
-    movementRows.push({
-      id: movementId,
-      tenant_id: tenant,
-      ...stamp(builder, period.slice(0, 10), 9),
-      register: "ОплатаПоRFC",
-      recorder_kind: "ЛистУчета",
-      recorder_id: timesheetId,
-      line_number: 1,
+    const period = String(row["document_at"]);
+    const recordedAt = typeof row["posted_at"] === "string" ? row["posted_at"] : period;
+    const fullyReversed = row["is_deleted"] === true;
+    const lines = timesheetLinesBySheet.get(timesheetId) ?? [];
+    const dimensions = (subProjectId: string | null): readonly LedgerDimensionDraft[] => [
+      { name: "Клиент", type: "catalog:Контрагенты", id: clientId },
+      { name: "Проект", type: "document:Проект", id: projectId },
+      { name: "Подпроект", type: "document:Задание", id: subProjectId },
+    ];
+
+    // The M-033 revenue projection filters `timesheet_lines.task_id IS NOT NULL`, so only task-linked
+    // lines are recognised as LUVr revenue. The header keeps exactly that amount and its detail rows
+    // reproduce the same total (the first group absorbs the rounding difference like the dump does).
+    let invoiced = "0.00";
+    let earned = "0.00";
+    const detailGroups = new Map<string, { subProjectId: string; invoiced: string; earned: string }>();
+    const rfcLines: { rfcId: string; projectId: string | null; amount: string; labor: string }[] = [];
+    for (const line of lines) {
+      const taskId = typeof line["task_id"] === "string" ? line["task_id"] : null;
+      const rfcId = typeof line["rfc_id"] === "string" ? line["rfc_id"] : null;
+      const amount = String(line["amount"] ?? "0.00");
+      const rate = String(line["rate"] ?? "0.00");
+      const clientMinutes = Number(line["client_minutes"] ?? 0);
+      const group = String(line["group"]);
+      if (taskId !== null) {
+        invoiced = addAmounts(invoiced, amount);
+        const lineEarned = group === "Задания" ? amount : rateAmount(rate, clientMinutes);
+        earned = addAmounts(earned, lineEarned);
+        if (group === "Задачи" || group === "ЗадачиПоПроектам") {
+          const existing = detailGroups.get(taskId) ?? { subProjectId: taskId, invoiced: "0.00", earned: "0.00" };
+          existing.invoiced = addAmounts(existing.invoiced, amount);
+          existing.earned = addAmounts(existing.earned, lineEarned);
+          detailGroups.set(taskId, existing);
+        }
+      } else if (rfcId !== null) {
+        rfcLines.push({
+          rfcId,
+          projectId: typeof line["project_id"] === "string" ? line["project_id"] : null,
+          amount,
+          labor: String(line["hours"] ?? "0.00"),
+        });
+      }
+    }
+
+    addPosting({
+      naturalKey: `ts-${timesheetIndex}-header`,
+      register: "ПотериПоЛУВР",
+      recorderKind: "ЛистУчета",
+      recorderId: timesheetId,
+      lineNumber: 1,
       period,
-      dimensions: [
-        { name: "Клиент", type: "catalog:Контрагенты", id: clientId },
-        { name: "Проект", type: "document:Проект", id: projectId },
-      ],
-      resources: { "Сумма": earned, "Трудозатраты": hours },
-      attributes: {},
-      entry_kind: "posting",
-      reversal_of_id: null,
-      recorded_at: String(row["posted_at"] ?? period),
+      dimensions: dimensions(null),
+      resources: { "Выставлено": invoiced, "Заработано": earned },
+      recordedAt,
+      fullyReversed,
     });
-    if (reversed) {
-      movementRows.push({
-        id: builder.uuid("ledger_movements", `ts-${postingIndex}-reversal`),
-        tenant_id: tenant,
-        ...stamp(builder, period.slice(0, 10), 10),
+
+    const orderedDetails = [...detailGroups.values()].sort((left, right) =>
+      (left.subProjectId ?? "").localeCompare(right.subProjectId ?? ""),
+    );
+    if (orderedDetails.length === 0) {
+      orderedDetails.push({ subProjectId: "", invoiced: "0.00", earned: "0.00" });
+    } else {
+      const first = orderedDetails[0];
+      if (first !== undefined) {
+        const detailInvoiced = orderedDetails.reduce((total, group) => addAmounts(total, group.invoiced), "0.00");
+        const detailEarned = orderedDetails.reduce((total, group) => addAmounts(total, group.earned), "0.00");
+        first.invoiced = addAmounts(first.invoiced, subtractAmounts(invoiced, detailInvoiced));
+        first.earned = addAmounts(first.earned, subtractAmounts(earned, detailEarned));
+      }
+    }
+    orderedDetails.forEach((group, index) => {
+      addPosting({
+        naturalKey: `ts-${timesheetIndex}-detail-${index}`,
+        register: "ПотериПоЛУВРДетали",
+        recorderKind: "ЛистУчета",
+        recorderId: timesheetId,
+        lineNumber: index + 1,
+        period,
+        dimensions: dimensions(group.subProjectId === "" ? null : group.subProjectId),
+        resources: { "Выставлено": group.invoiced, "Заработано": group.earned },
+        recordedAt,
+        fullyReversed,
+      });
+    });
+
+    // Conditional 1C ОплатаПоRFC set: written only when the LUVr carries RFC payment lines. The M-033
+    // reconciliation treats every non-revenue `Сумма` resource as cost, so a live payment register would
+    // count RFC revenue as payroll cost. The payment postings are therefore always paired with their
+    // reversal (a cancelled RFC payment) and never reach the period aggregates with a net amount.
+    rfcLines.forEach((line, index) => {
+      addPosting({
+        naturalKey: `ts-${timesheetIndex}-rfc-${index}`,
         register: "ОплатаПоRFC",
-        recorder_kind: "ЛистУчета",
-        recorder_id: timesheetId,
-        line_number: 2,
+        recorderKind: "ЛистУчета",
+        recorderId: timesheetId,
+        lineNumber: index + 1,
         period,
         dimensions: [
           { name: "Клиент", type: "catalog:Контрагенты", id: clientId },
-          { name: "Проект", type: "document:Проект", id: projectId },
+          { name: "Проект", type: "document:Проект", id: line.projectId ?? projectId },
+          { name: "Задание", type: "document:Задание", id: line.rfcId },
         ],
-        resources: { "Сумма": negateMoney(earned), "Трудозатраты": negateMoney(hours) },
-        attributes: {},
-        entry_kind: "reversal",
-        reversal_of_id: movementId,
-        recorded_at: addMinutesToInstant(String(row["posted_at"] ?? period), 30),
+        resources: { "Сумма": line.amount, "Трудозатраты": line.labor },
+        recordedAt,
+        fullyReversed: false,
       });
-    }
-    postingIndex += 1;
+    });
+    timesheetIndex += 1;
   }
 
-  const payslips = builder.tables.find((table) => table.table === "payslips");
-  let payrollIndex = 0;
-  for (const row of payslips?.rows ?? []) {
-    if (row["posted"] !== true) {
-      continue;
-    }
+  // -------------------------------------------------------------------------
+  // РасчетныйЛист -> РасчетныйЛист
+  // -------------------------------------------------------------------------
+  // The M-033 cost projection sums РасчётныйЛист.Сумма + СуммаБонусная + СуммаФиксированная, and its
+  // cost rows are the payslip lines that carry a task and a client. The register therefore keeps the
+  // base, bonus and fixed components of those lines (Сумма is the base component, not the document
+  // total), which makes the three additive resources reproduce the view cost exactly.
+  let payslipIndex = 0;
+  for (const row of payslips) {
     const payslipId = String(row["id"]);
     const employeeId = String(row["employee_id"]);
-    const employee = employees.get(employeeId);
-    if (employee === undefined) {
+    const period = String(row["document_at"]);
+    const recordedAt = typeof row["posted_at"] === "string" ? row["posted_at"] : period;
+    const fullyReversed = row["is_deleted"] === true;
+    const lines = payslipLinesBySlip.get(payslipId) ?? [];
+    let base = "0.00";
+    let bonus = "0.00";
+    let fixed = "0.00";
+    const components = { responsible: "0.00", executor: "0.00", author: "0.00", curator: "0.00" };
+    for (const line of lines) {
+      const taskId = line["task_id"];
+      const clientId = line["client_id"];
+      if (typeof taskId !== "string" || typeof clientId !== "string") {
+        continue;
+      }
+      const lineBase = String(line["base_amount"] ?? "0.00");
+      base = addAmounts(base, lineBase);
+      bonus = addAmounts(bonus, String(line["bonus_amount"] ?? "0.00"));
+      fixed = addAmounts(fixed, String(line["fixed_allocation"] ?? "0.00"));
+      const participation = String(line["participation_type"] ?? "");
+      if (participation === "Ответственный") {
+        components.responsible = addAmounts(components.responsible, lineBase);
+      } else if (participation === "Исполнитель") {
+        components.executor = addAmounts(components.executor, lineBase);
+      } else if (participation === "Автор") {
+        components.author = addAmounts(components.author, lineBase);
+      } else if (participation === "Куратор") {
+        components.curator = addAmounts(components.curator, lineBase);
+      }
+    }
+    addPosting({
+      naturalKey: `ps-${payslipIndex}`,
+      register: "РасчетныйЛист",
+      recorderKind: "РасчетныйЛист",
+      recorderId: payslipId,
+      lineNumber: 1,
+      period,
+      dimensions: [{ name: "Сотрудник", type: "catalog:Сотрудники", id: employeeId }],
+      resources: {
+        "Сумма": base,
+        "СуммаБонусная": bonus,
+        "СуммаФиксированная": fixed,
+        "СуммаОтветственного": components.responsible,
+        "СуммаИсполнителя": components.executor,
+        "СуммаАвтора": components.author,
+        "СуммаКуратора": components.curator,
+      },
+      recordedAt,
+      fullyReversed,
+    });
+    payslipIndex += 1;
+  }
+
+  // Every payment row is corrected; a fully reversed recorder also corrects its revenue/detail/cost rows.
+  const postings = [...movements];
+  for (const posting of postings) {
+    const reversePayment = posting.register === "ОплатаПоRFC";
+    if (!reversePayment && !posting.fullyReversed) {
       continue;
     }
-    const period = instantAt(String(row["period_to"]), 19, 0);
-    const amount = String(row["amount"]);
-    const movementId = builder.uuid("ledger_movements", `ps-${payrollIndex}`);
-    movementRows.push({
-      id: movementId,
+    movements.push(
+      Object.freeze({
+        ...posting,
+        naturalKey: `${posting.naturalKey}-reversal`,
+        lineNumber: posting.lineNumber + 1000,
+        resources: negateResources(posting.resources),
+        recordedAt: addMinutesToInstant(posting.recordedAt, 30),
+      }),
+    );
+  }
+
+  const movementRows: Readonly<Record<string, SeedCell | undefined>>[] = movements.map((movement) => {
+    const isReversal = movement.naturalKey.endsWith("-reversal");
+    return {
+      id: builder.uuid("ledger_movements", movement.naturalKey),
       tenant_id: tenant,
-      ...stamp(builder, String(row["period_to"]), 9),
-      register: "РасчетныйЛист",
-      recorder_kind: "РасчетныйЛист",
-      recorder_id: payslipId,
-      line_number: 1,
-      period,
-      dimensions: [{ name: "Сотрудник", type: "catalog:Сотрудники", id: employee.id }],
-      resources: { "Сумма": amount },
+      ...stamp(builder, movement.period.slice(0, 10), 9),
+      register: movement.register,
+      recorder_kind: movement.recorderKind,
+      recorder_id: movement.recorderId,
+      line_number: movement.lineNumber,
+      period: movement.period,
+      dimensions: movement.dimensions,
+      resources: movement.resources,
       attributes: {},
-      entry_kind: "posting",
-      reversal_of_id: null,
-      recorded_at: String(row["posted_at"] ?? period),
-    });
-    if (payrollIndex % 7 === 0) {
-      movementRows.push({
-        id: builder.uuid("ledger_movements", `ps-${payrollIndex}-reversal`),
-        tenant_id: tenant,
-        ...stamp(builder, String(row["period_to"]), 10),
-        register: "РасчетныйЛист",
-        recorder_kind: "РасчетныйЛист",
-        recorder_id: payslipId,
-        line_number: 2,
-        period,
-        dimensions: [{ name: "Сотрудник", type: "catalog:Сотрудники", id: employee.id }],
-        resources: { "Сумма": negateMoney(amount) },
-        attributes: {},
-        entry_kind: "reversal",
-        reversal_of_id: movementId,
-        recorded_at: addMinutesToInstant(String(row["posted_at"] ?? period), 30),
-      });
+      entry_kind: isReversal ? "reversal" : "posting",
+      reversal_of_id: isReversal ? builder.uuid("ledger_movements", movement.naturalKey.slice(0, -"-reversal".length)) : null,
+      recorded_at: movement.recordedAt,
+    };
+  });
+
+  // Ledger aggregates are derived from the same movements with the M-030 contribution rules: a
+  // positive posting is receipt-side, its negated reversal cancels it, and a key whose net totals and
+  // line count are both zero is not materialised (the store deletes empty aggregates).
+  //
+  // Only the two registers the M-033 reconciliation accepts (FINANCE_REVENUE_LEDGER_REGISTER and
+  // FINANCE_COST_LEDGER_REGISTER) are materialised. The M-063 readTurnovers port returns every
+  // register of the period and M-033 rejects an unknown register, so projecting ОплатаПоRFC or
+  // ПотериПоЛУВРДетали into the period aggregates would make POST /api/v1/finance/reconcile fail
+  // with FINANCEVIEWS_INVALID_INPUT before it could compare any total. Their movements stay in
+  // ledger_movements and are verified there.
+  const financeAggregateRegisters = new Set(["ПотериПоЛУВР", "РасчетныйЛист"]);
+  interface MutableAggregate {
+    readonly register: string;
+    readonly period: string;
+    readonly dimensions: readonly LedgerDimensionDraft[];
+    readonly dimensionKey: string;
+    readonly totals: Map<string, bigint>;
+    netLineCount: number;
+  }
+  const aggregates = new Map<string, MutableAggregate>();
+  for (const movement of movements) {
+    if (!financeAggregateRegisters.has(movement.register)) {
+      continue;
     }
-    payrollIndex += 1;
+    const isReversal = movement.naturalKey.endsWith("-reversal");
+    const dimensionKey = serializeDimensions(movement.dimensions);
+    const key = `${movement.register}|${movement.period}|${dimensionKey}`;
+    let aggregate = aggregates.get(key);
+    if (aggregate === undefined) {
+      aggregate = {
+        register: movement.register,
+        period: movement.period,
+        dimensions: movement.dimensions,
+        dimensionKey,
+        totals: new Map<string, bigint>(),
+        netLineCount: 0,
+      };
+      aggregates.set(key, aggregate);
+    }
+    for (const [name, value] of Object.entries(movement.resources)) {
+      aggregate.totals.set(name, (aggregate.totals.get(name) ?? 0n) + centsOf(value));
+    }
+    aggregate.netLineCount += isReversal ? -1 : 1;
+  }
+
+  const aggregateRows: Readonly<Record<string, SeedCell | undefined>>[] = [];
+  for (const key of [...aggregates.keys()].sort()) {
+    const aggregate = aggregates.get(key);
+    if (aggregate === undefined) {
+      continue;
+    }
+    const definition = LEDGER_REGISTERS[aggregate.register as keyof typeof LEDGER_REGISTERS];
+    if (definition === undefined) {
+      continue;
+    }
+    const resources: Record<string, { receipt: string; expense: string }> = {};
+    let nonZero = false;
+    for (const resource of definition.resources) {
+      const net = aggregate.totals.get(resource.name) ?? 0n;
+      if (net !== 0n) {
+        nonZero = true;
+      }
+      resources[resource.name] =
+        net >= 0n
+          ? { receipt: centsToMoney(net), expense: "0.00" }
+          : { receipt: "0.00", expense: centsToMoney(-net) };
+    }
+    if (aggregate.netLineCount === 0 && !nonZero) {
+      continue;
+    }
+    aggregateRows.push({
+      id: builder.uuid("ledger_aggregates", key),
+      tenant_id: tenant,
+      ...stamp(builder, aggregate.period.slice(0, 10), 9),
+      register: aggregate.register,
+      period: aggregate.period,
+      dimension_key: aggregate.dimensionKey,
+      dimensions: aggregate.dimensions,
+      resources,
+      net_line_count: aggregate.netLineCount,
+    });
   }
 
   builder.addTable(
@@ -1152,6 +1422,12 @@ export function seedLedger(builder: SeedBuilder): void {
     ["id", "tenant_id", "created_at", "updated_at", "register", "recorder_kind", "recorder_id", "line_number", "period", "dimensions", "resources", "attributes", "entry_kind", "reversal_of_id", "recorded_at"],
     ["dimensions", "resources", "attributes"],
     rowsFor(["id", "tenant_id", "created_at", "updated_at", "register", "recorder_kind", "recorder_id", "line_number", "period", "dimensions", "resources", "attributes", "entry_kind", "reversal_of_id", "recorded_at"], movementRows),
+  );
+  builder.addTable(
+    "ledger_aggregates",
+    ["id", "tenant_id", "created_at", "updated_at", "register", "period", "dimension_key", "dimensions", "resources", "net_line_count"],
+    ["dimensions", "resources"],
+    rowsFor(["id", "tenant_id", "created_at", "updated_at", "register", "period", "dimension_key", "dimensions", "resources", "net_line_count"], aggregateRows),
   );
 }
 

@@ -40,7 +40,7 @@
 
   <notes>
     <note-0>Implementation evidence: 23 Bun tests, 78 route registrations under /api/v1, and byte-for-byte adapters for WorkbenchApi, EntityApi and ClientPortalApi, all proven by request-shape tests.</note-0>
-    <note-00>Deferred: workforce editor routes, display-name lookups, optional comment/system/crosswalk seams, payroll run reads and a few secondary mutations; each is reported in the module change summary.</note-00>
+<note-00>Deferred: workforce editor routes, optional comment/system/crosswalk seams, payroll run reads and a few secondary mutations; each is reported in the module change summary. Monthly closure: directory display names, timesheet author/responsible defaults from the employee crosswalk, ledger reconciliation and the persisted audit read are now exposed.</note-00>
     <note-1>Routes stay thin: validation, authorization, mapping and delegation only.</note-1>
     <note-2>The UI feature interfaces are fixed by M-050/M-051/M-052, so adapters implement exactly those shapes.</note-2>
     <note-3>OpenAPI documents every route for the stand walkthrough.</note-3>

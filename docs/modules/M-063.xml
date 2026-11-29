@@ -37,7 +37,7 @@
 
   <notes>
     <note-0>Implementation evidence: 27 Bun tests, all green against a live PostgreSQL 16 database (job claims with SKIP LOCKED, outbox atomicity, exact decimal reporting projections and payroll/billing repositories exercised).</note-0>
-    <note-00>Schema-constrained mappings are documented: single payslip rate column, RFC payment markers, per-run job settings in history, derived file revision fields and current-row billing time.</note-00>
+<note-00>Schema-constrained mappings are documented: single payslip rate column, RFC payment markers, per-run job settings in history, derived file revision fields and current-row billing time. History snapshots serialize BigInt aggregate versions as exact decimal strings, so timesheet create/post/unpost no longer abort inside JSONB serialization.</note-00>
     <note-1>Financial adapters never expose payroll detail to client-scoped callers; redaction stays in the domain layer.</note-1>
     <note-2>Full-text search uses PostgreSQL FTS behind the M-044 search port.</note-2>
     <note-3>Integration tests run against PostgreSQL in CI and skip explicitly when DATABASE_URL is absent.</note-3>

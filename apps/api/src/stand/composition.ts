@@ -31,6 +31,8 @@
 // - Replace the fail-closed bridge stub with a BillingLedgerPort over the M-062 LedgerStore and the M-030 ledger
 //   service, so replace-by-recorder posting and unposting (movements plus aggregates) run in the caller transaction.
 // - Build DomainHttpDirectoryPorts for employee/client/project display names and expose them on the composition.
+// - Wrap the M-063 timesheet history writer so the JSONB snapshot carries the decimal-string version the HTTP layer
+//   already emits; JSON.stringify cannot serialize the aggregate's bigint version.
 // 2026-11-29 | M-072 administration audit read wiring.
 // - Replace the in-memory M-054 audit sink with a PostgreSQL adapter that appends redacted evidence to
 //   platform.audit_entries through the existing stand SQL runner (no new connections, no environment reads).
@@ -111,6 +113,9 @@ import {
   type BillingRateResolution,
   type TimeSheetBillingActor,
   type TimeSheetBillingTransaction,
+  type TimeSheetHistoryEntry,
+  type TimeSheetRepository,
+  type TimeSheetView,
 } from "@sup/domain/billing";
 import type { ClientHourRate, RateResolution } from "@sup/domain/contracts";
 import { createFinanceViews } from "@sup/domain/finance-views";
@@ -761,6 +766,31 @@ export function createStandDirectoryPorts(
 }
 // END_CONTRACT: createStandDirectoryPorts
 
+/**
+ * M-063 `appendHistory` serializes the before/after views with `JSON.stringify`, which cannot encode the bigint
+ * `version` field. The snapshot therefore carries the same decimal-string version the HTTP layer already emits, while
+ * the history row's own `revision` column keeps the bigint written by M-063.
+ */
+function createStandTimeSheetRepository(repository: TimeSheetRepository): TimeSheetRepository {
+  const safeView = (view: TimeSheetView): TimeSheetView =>
+    Object.freeze({
+      ...view,
+      toJSON: () => Object.freeze({ ...view, version: view.version.toString() }),
+    }) as unknown as TimeSheetView;
+  return Object.freeze({
+    ...repository,
+    appendHistory: async (entry: TimeSheetHistoryEntry) => {
+      await repository.appendHistory(
+        Object.freeze({
+          ...entry,
+          before: entry.before === null ? null : safeView(entry.before),
+          after: safeView(entry.after),
+        }),
+      );
+    },
+  });
+}
+
 export interface StandRepositories {
   readonly core: CoreRepositories;
   readonly identity: IdentityRepository;
@@ -900,7 +930,7 @@ export function createStandServices(options: CreateStandServicesOptions): StandC
         ...(logger === undefined ? {} : { logger }),
       });
       return {
-        repository: repositories.timeSheets,
+        repository: createStandTimeSheetRepository(repositories.timeSheets),
         ledger: createLedgerTransaction(unitOfWork),
       };
     },

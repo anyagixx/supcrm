@@ -139,10 +139,20 @@ export interface SeedLedgerExpectation {
   readonly reversedRecorderCount: number;
   readonly postingMovementCount: number;
   readonly reversalMovementCount: number;
-  /** Exact net (`posting + reversal`) of every resource per register. */
+  /** Exact net (`posting + reversal`) of the `Сумма` resource per register. */
   readonly netByRegister: Readonly<Record<string, string>>;
-  /** Every recorder that carries reversals must net to zero per resource. */
+  /** Every (recorder, register, resource) that carries a reversal must net to exactly zero. */
   readonly reversedRecordersNetToZero: boolean;
+}
+
+export interface SeedReconciliationExpectation {
+  /** Inclusive business dates covering every seeded finance document. */
+  readonly periodFrom: string;
+  readonly periodTo: string;
+  /** M-033 revenue view total: task-linked LUVr line amounts of live documents. */
+  readonly income: string;
+  /** M-033 cost view total: base + bonus + fixed of live task-linked payslip lines. */
+  readonly expense: string;
 }
 
 export interface SeedPayrollExpectation {
@@ -166,6 +176,7 @@ export interface SeedExpectations {
   readonly ledger: SeedLedgerExpectation;
   readonly payroll: SeedPayrollExpectation;
   readonly leave: SeedLeaveExpectation;
+  readonly reconciliation: SeedReconciliationExpectation;
   readonly reversedPayslipAmount: string;
 }
 

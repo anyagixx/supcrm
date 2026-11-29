@@ -180,37 +180,59 @@ describe("DemoSeedGenerator plan (pure)", () => {
     }
   });
 
-  test("ledger postings and reversals net to exactly zero per reversed recorder", () => {
+  test("ledger postings and reversals net to exactly zero per recorder, register and resource", () => {
     const movements = rowsOf("ledger_movements");
     const net = new Map<string, bigint>();
-    const postings = new Map<string, bigint>();
+    const reversalKeys = new Set<string>();
     let reversals = 0;
     for (const row of movements) {
       const recorder = String(row["recorder_id"]);
+      const register = String(row["register"]);
       const resources = row["resources"] as Readonly<Record<string, string>>;
-      const amount = cents(resources["Сумма"] ?? "0.00");
-      net.set(recorder, (net.get(recorder) ?? 0n) + amount);
-      if (row["entry_kind"] === "reversal") {
+      const isReversal = row["entry_kind"] === "reversal";
+      for (const [resource, value] of Object.entries(resources)) {
+        const key = `${recorder}|${register}|${resource}`;
+        net.set(key, (net.get(key) ?? 0n) + cents(value));
+        if (isReversal) {
+          reversalKeys.add(key);
+        }
+      }
+      if (isReversal) {
         reversals += 1;
         expect(row["reversal_of_id"]).not.toBeNull();
-      } else {
-        postings.set(recorder, (postings.get(recorder) ?? 0n) + amount);
       }
     }
     expect(reversals).toBe(PLAN.expectations.ledger.reversalMovementCount);
-    for (const [recorder, posting] of postings) {
-      if (reversals === 0) {
-        continue;
-      }
-      const hasReversal = movements.some(
-        (row) => row["entry_kind"] === "reversal" && String(row["recorder_id"]) === recorder,
-      );
-      if (hasReversal) {
-        expect(net.get(recorder)).toBe(0n);
-        expect(net.get(recorder)).toBe(posting - posting);
-      }
+    expect(reversals).toBeGreaterThan(0);
+    for (const key of reversalKeys) {
+      expect(net.get(key) ?? 0n).toBe(0n);
     }
     expect(PLAN.expectations.ledger.reversedRecordersNetToZero).toBe(true);
+  });
+
+  test("derived period aggregates reproduce the finance reconciliation targets", () => {
+    let ledgerIncome = 0n;
+    let ledgerExpense = 0n;
+    for (const row of rowsOf("ledger_aggregates")) {
+      const register = String(row["register"]);
+      const resources = row["resources"] as Readonly<Record<string, { receipt: string; expense: string }>>;
+      for (const [resource, totals] of Object.entries(resources)) {
+        const net = cents(totals.receipt) - cents(totals.expense);
+        if (register === "ПотериПоЛУВР" && resource === "Выставлено") {
+          ledgerIncome += net;
+        }
+        if (register !== "ПотериПоЛУВР" && ["Сумма", "СуммаБонусная", "СуммаФиксированная"].includes(resource)) {
+          ledgerExpense += net;
+        }
+      }
+    }
+    const target = PLAN.expectations.reconciliation;
+    expect(target.periodFrom).toBe("2024-01-01");
+    expect(target.periodTo).toBe("2025-12-31");
+    expect(ledgerIncome).toBe(cents(target.income));
+    expect(ledgerExpense).toBe(cents(target.expense));
+    expect(ledgerIncome).toBeGreaterThan(0n);
+    expect(ledgerExpense).toBeGreaterThan(0n);
   });
 
   test("payroll and LUVr headers reconcile to their line sums", () => {
@@ -387,6 +409,19 @@ describe.skipIf(!hasDatabase)("DemoSeedGenerator integration (DATABASE_URL)", ()
     expect(report.ok).toBe(true);
     expect(report.checks.length).toBeGreaterThan(90);
     expect(report.totals["checks"] ?? 0).toBe(report.checks.length);
+  }, 120_000);
+
+  test("the seeded finance view totals equal the ledger net (zero reconciliation difference)", async () => {
+    const report = await verifySeed({ executor: database.client, plan: PLAN });
+    const income = report.checks.find((check) => check.name === "reconciliation:income");
+    const expense = report.checks.find((check) => check.name === "reconciliation:expense");
+    expect(income?.status).toBe("pass");
+    expect(income?.actual).toBe("0.00");
+    expect(expense?.status).toBe("pass");
+    expect(expense?.actual).toBe("0.00");
+    expect(report.totals["reconciled"]).toBe(1);
+    expect(report.totals["reconciliationChecks"]).toBe(4);
+    expect(report.failures.map((check) => check.name)).toEqual([]);
   }, 120_000);
 
   test("persisted row counts equal the plan for representative aggregates", async () => {

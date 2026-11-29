@@ -7,7 +7,7 @@
 
 // START_MODULE_MAP
 // createSeedPlan -> validated, frozen LARGE plan for a seed key with identical ids/counts/totals on every run
-// buildExpectations -> table counts, status distributions, ledger nets, payroll totals and derivable leave balances
+// buildExpectations -> table counts, status distributions, ledger nets, payroll totals, finance reconciliation targets and derivable leave balances
 // buildCredentials -> deterministic demo logins and a one-time password (never part of the plan hash)
 // hashPlanTables -> canonical SHA-256 over the ordered table payload
 // END_MODULE_MAP
@@ -26,6 +26,7 @@ import {
   type SeedPlan,
   type SeedProfile,
   type SeedProfileName,
+  type SeedReconciliationExpectation,
   type SeedStatusExpectation,
   type SeedLogger,
   type SeedTablePlan,
@@ -76,6 +77,82 @@ function hashPlanTables(seedKey: string, profileName: string, generatedAt: strin
   return sha256Hex(JSON.stringify(payload));
 }
 
+function amountOf(value: SeedCell | undefined): string {
+  return typeof value === "string" ? value : "0.00";
+}
+
+function isLive(row: Readonly<Record<string, SeedCell>>, column = "is_deleted"): boolean {
+  return row[column] !== true;
+}
+
+/**
+ * Recompute the M-033 reconciliation targets from the same rows the finance ports read:
+ * revenue = task-linked LUVr line amounts of live documents; cost = base + bonus + fixed of live
+ * task- and client-linked payslip lines. The period spans every seeded payroll/LUVr document.
+ */
+function buildReconciliationExpectation(tables: readonly SeedTablePlan[]): SeedReconciliationExpectation {
+  const timesheets = tableRows(tables, "timesheets");
+  const timesheetLines = tableRows(tables, "timesheet_lines");
+  const payslips = tableRows(tables, "payslips");
+  const payslipLines = tableRows(tables, "payslip_lines");
+  const liveTimesheets = new Set(timesheets.filter((row) => isLive(row)).map((row) => String(row["id"])));
+  const livePayslips = new Set(payslips.filter((row) => isLive(row)).map((row) => String(row["id"])));
+
+  let periodFrom: string | null = null;
+  let periodTo: string | null = null;
+  const observe = (from: string, to: string): void => {
+    if (/^\d{4}-\d{2}-\d{2}$/u.test(from) && (periodFrom === null || from < periodFrom)) {
+      periodFrom = from;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/u.test(to) && (periodTo === null || to > periodTo)) {
+      periodTo = to;
+    }
+  };
+  for (const row of timesheets) {
+    observe(String(row["period_start"] ?? "").slice(0, 10), String(row["period_end"] ?? "").slice(0, 10));
+  }
+  for (const row of payslips) {
+    observe(String(row["period_from"] ?? "").slice(0, 10), String(row["period_to"] ?? "").slice(0, 10));
+  }
+
+  let income = "0.00";
+  for (const line of timesheetLines) {
+    if (line["task_id"] === null || line["task_id"] === undefined) {
+      continue;
+    }
+    if (!liveTimesheets.has(String(line["timesheet_id"]))) {
+      continue;
+    }
+    income = addCents(income, amountOf(line["amount"]));
+  }
+
+  let expense = "0.00";
+  for (const line of payslipLines) {
+    if (line["task_id"] === null || line["task_id"] === undefined) {
+      continue;
+    }
+    if (line["client_id"] === null || line["client_id"] === undefined) {
+      continue;
+    }
+    if (!livePayslips.has(String(line["payslip_id"]))) {
+      continue;
+    }
+    expense = addCents(
+      expense,
+      amountOf(line["base_amount"]),
+      amountOf(line["bonus_amount"]),
+      amountOf(line["fixed_allocation"]),
+    );
+  }
+
+  return Object.freeze({
+    periodFrom: periodFrom ?? "2024-01-01",
+    periodTo: periodTo ?? "2025-12-31",
+    income,
+    expense,
+  });
+}
+
 function buildExpectations(tables: readonly SeedTablePlan[]): SeedExpectations {
   const counts: Record<string, number> = {};
   for (const table of tables) {
@@ -101,18 +178,31 @@ function buildExpectations(tables: readonly SeedTablePlan[]): SeedExpectations {
   const netByRegister: Record<string, string> = {};
   const postingsByRegister: Record<string, number> = {};
   const reversalsByRegister: Record<string, number> = {};
-  const recorderNet = new Map<string, bigint>();
+  const registerResourceNet = new Map<string, bigint>();
+  const registerResourceReversed = new Set<string>();
   const reversedRecorders = new Set<string>();
   let postingMovementCount = 0;
   let reversalMovementCount = 0;
   for (const row of movements) {
     const register = String(row["register"]);
     const resources = (row["resources"] ?? {}) as Readonly<Record<string, unknown>>;
-    const sum = typeof resources["Сумма"] === "string" ? resources["Сумма"] : "0.00";
-    netByRegister[register] = addCents(netByRegister[register] ?? "0.00", sum);
     const recorderId = String(row["recorder_id"]);
-    recorderNet.set(recorderId, (recorderNet.get(recorderId) ?? 0n) + moneyToCents(sum));
-    if (row["entry_kind"] === "reversal") {
+    netByRegister[register] = netByRegister[register] ?? "0.00";
+    const isReversal = row["entry_kind"] === "reversal";
+    for (const [resource, value] of Object.entries(resources)) {
+      if (typeof value !== "string") {
+        continue;
+      }
+      const key = `${recorderId}|${register}|${resource}`;
+      registerResourceNet.set(key, (registerResourceNet.get(key) ?? 0n) + moneyToCents(value));
+      if (isReversal) {
+        registerResourceReversed.add(key);
+      }
+      if (resource === "Сумма") {
+        netByRegister[register] = addCents(netByRegister[register] ?? "0.00", value);
+      }
+    }
+    if (isReversal) {
       reversalMovementCount += 1;
       reversalsByRegister[register] = (reversalsByRegister[register] ?? 0) + 1;
       reversedRecorders.add(recorderId);
@@ -122,8 +212,8 @@ function buildExpectations(tables: readonly SeedTablePlan[]): SeedExpectations {
     }
   }
   let allReversedNetToZero = true;
-  for (const recorderId of reversedRecorders) {
-    if ((recorderNet.get(recorderId) ?? 0n) !== 0n) {
+  for (const key of registerResourceReversed) {
+    if ((registerResourceNet.get(key) ?? 0n) !== 0n) {
       allReversedNetToZero = false;
     }
   }
@@ -190,6 +280,7 @@ function buildExpectations(tables: readonly SeedTablePlan[]): SeedExpectations {
       balanceByEmployee: Object.freeze(balanceByEmployee),
       movementCount: leaveMovementRows.length,
     }),
+    reconciliation: buildReconciliationExpectation(tables),
     reversedPayslipAmount,
   });
 }

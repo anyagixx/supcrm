@@ -15,7 +15,7 @@
 // START_MODULE_MAP
 // createSeedPlan -> frozen plan with ordered tables, deterministic ids/counts/totals, expectations and demo credentials
 // runSeed -> idempotent upsert of the plan through an injected executor with inserted/updated/skipped per table
-// verifySeed -> read-only checks: counts, status distribution, ledger balance, payroll/leave reconciliation, isolation
+// verifySeed -> read-only checks: counts, status distribution, ledger balance/aggregates, finance reconciliation, payroll/leave reconciliation, isolation
 // SEED_LOG_MARKERS -> [DemoSeedGenerator][SeedPlanner][BLOCK_BUILD_PLAN] and [DemoSeedGenerator][SeedVerifier][BLOCK_VERIFY_DATASET]
 // SEED_PROFILES/DEFAULT_SEED_KEY/DEFAULT_SEED_CLOCK -> approved volume and fixed generation identity
 // DemoSeedError/SEED_ERROR_CODES -> DEMOSEED_INVALID_INPUT / _EXECUTION_FAILED / _VERIFICATION_FAILED / _MISSING_DATABASE_URL
@@ -38,14 +38,26 @@
 // - Tenant proof: seeded rows are scoped with the app.tenant_id GUC per transaction and verification checks that the
 //   deterministic first row of every table belongs to the seed tenant plus that an unrelated tenant observes zero rows;
 //   a shared stand database may legitimately hold other tenants, so global exclusivity is not asserted.
-// - Evidence (2026-11-29): 62 tables / 76,178 plan rows (76,179 applied with the isolation tenant), plan hash
-//   5812e9972aed0f548e9445af68c8f9c6cf821fa49d4070b2acd17c0d51a79021 for seed sup-stand-v1; live PostgreSQL 16 seed
-//   verified with 101 checks / 0 failures, idempotent re-run inserted=0 updated=0 skipped=76,179.
+// - Evidence (2026-11-29): 63 tables / 77,681 plan rows (77,682 applied with the isolation tenant), plan hash
+//   e7112417aad61af6b005694620e5b67d67331b566aa334d7132d9381d56ffe3e for seed sup-stand-v1; live PostgreSQL 16 seed
+//   verified with 110 checks / 0 failures, idempotent re-run inserted=0 updated=0 skipped=77,682.
+// - Finance consistency fix (2026-11-29): ledger postings are now derived from the seeded billing/payroll documents instead
+//   of a separate posting set. Every LUVr is posted and carries ПотериПоЛУВР (task-linked billed/earned), ПотериПоЛУВРДетали
+//   (per-task groups reconciled to the header) and, when it carries RFC lines, conditional ОплатаПоRFC rows; every payslip
+//   carries a РасчетныйЛист row whose Сумма/СуммаБонусная/СуммаФиксированная are the base/bonus/fixed components the M-033
+//   cost view reads. Deliberate corrections: the conditional ОплатаПоRFC payment rows are always paired with their exact
+//   compensating reversal, and every seventh payslip of the 2024 history is reversed and soft-deleted, so every reversed
+//   (recorder, register, resource) nets to zero and the un-reversed totals equal the view totals. The 2025 LUVr period is
+//   left intact, so its view totals stay exactly income=6,109,670.40 and expense=32,503,050.00. Period aggregates are
+//   materialised only for the two registers M-033 accepts (ПотериПоЛУВР, РасчетныйЛист); the other registers stay
+//   movement-only because the M-063 readTurnovers port returns every register and M-033 rejects an unknown register with
+//   FINANCEVIEWS_INVALID_INPUT before comparing totals. verifySeed adds reconciliation:income and reconciliation:expense
+//   (exact 0.00) plus an aggregate-vs-movements check; the plan's reconciliation target over 2024-01-01..2025-12-31 is
+//   income=6,109,670.40 and expense=58,697,050.00.
 // - Deferred and reported: authentication password hashes are synthetic placeholders (the stand wiring, M-067, must set
 //   real argon2 hashes); client-hours cloud pricing, files, notes/reminders, history entries, search documents, audit
-//   entries, outbox messages and workload snapshots are intentionally not seeded; ledger aggregates stay derived; the
-//   plan imports M-055 job definitions across a package edge that is not declared in the M-064 dependency list
-//   (controller decision required).
+//   entries, outbox messages and workload snapshots are intentionally not seeded; the plan imports M-055 job definitions
+//   across a package edge that is not declared in the M-064 dependency list (controller decision required).
 // END_CHANGE_SUMMARY
 
 export {
@@ -76,6 +88,7 @@ export type {
   SeedPlan,
   SeedProfile,
   SeedProfileName,
+  SeedReconciliationExpectation,
   SeedReport,
   SeedRow,
   SeedStatusExpectation,

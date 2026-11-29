@@ -931,13 +931,24 @@ function taskSpecs(
       body: createTimeSheetBody,
       status: 201,
       idempotent: true,
-      handler: async (input) =>
-        jsonSafe(
+      handler: async (input) => {
+        // The author/responsible default to the caller's employee crosswalk, never to the identity user id:
+        // the ledger-side foreign keys reference employees.
+        const body = { ...(input.body as Record<string, unknown>) };
+        const employeeId = input.actor.employeeId;
+        if (employeeId !== null && employeeId !== undefined) {
+          if (body["authorId"] === undefined || body["authorId"] === null) body["authorId"] = employeeId;
+          if (body["responsibleId"] === undefined || body["responsibleId"] === null) {
+            body["responsibleId"] = employeeId;
+          }
+        }
+        return jsonSafe(
           await context.services.billing.timeSheets.createTimeSheet(
             billingActor(input.actor),
-            input.body as never,
+            body as never,
           ),
-        ),
+        );
+      },
     },
     {
       method: "post",

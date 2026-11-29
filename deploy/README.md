@@ -106,8 +106,8 @@ docker volume rm sup-stand_pgdata          # DESTROYS demo data; never the produ
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-Both paths end with the same deterministic dataset (`sup-stand-v1`, 76,179 rows), the same plan hash and the same
-101 seed-verification checks. `apps/api/src/stand/index.ts` exposes the same procedure as `resetStandData` (drop →
+Both paths end with the same deterministic dataset (`sup-stand-v1`, 77,682 rows), the same plan hash and the same
+110 seed-verification checks; the seeded ledger aggregates reconcile exactly to the finance view totals. `apps/api/src/stand/index.ts` exposes the same procedure as `resetStandData` (drop →
 migrate → seed → verify) for an operator-injected runtime; it refuses `NODE_ENV=production` and refuses to continue when
 a step fails, so the database is never left half-seeded.
 

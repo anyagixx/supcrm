@@ -19,6 +19,8 @@
 // - Persist child lines deterministically (line_number ascending) and version-guard every save.
 // - Quote the reserved-word timesheet_lines.group column in the read projection and insert.
 // - Close RFCs only inside the caller ledger transaction; never open an independent transaction there.
+// - History snapshots serialize BigInt aggregate versions as exact decimal strings instead of throwing
+//   ("JSON.stringify cannot serialize BigInt"), which previously aborted every timesheet create/post/unpost.
 // END_CHANGE_SUMMARY
 
 import type {
@@ -85,6 +87,13 @@ const LINE_COLUMNS = `id, "group", line_number, task_id, rfc_id, project_id, sub
   created_at`;
 
 const CLOUD_LINE_COLUMNS = `id, line_number, user_id, start_at, end_at, login`;
+
+/** JSON-safe snapshot: BigInt values (aggregate versions) become exact decimal strings. */
+function serializeSnapshot(value: unknown): string {
+  return JSON.stringify(value, (_key, candidate: unknown) =>
+    typeof candidate === "bigint" ? candidate.toString() : candidate,
+  );
+}
 
 function decimalText(value: Decimal): string {
   return formatDecimal(value);
@@ -580,7 +589,7 @@ export function createTimeSheetRepository(
             entry.at,
             entry.documentId,
             entry.version,
-            JSON.stringify({
+            serializeSnapshot({
               action: entry.action,
               before: entry.before,
               after: entry.after,

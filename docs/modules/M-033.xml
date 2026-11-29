@@ -47,7 +47,7 @@
     <note-3>Dump evidence: ДоходыИРасходы, КредитПоКлиентам, ДебетПоСотрудникам, СтатусОплатЗадач, НеоплаченныеRFC and ОплаченныеRFCДляЗакрытия supply the metrics and formulas; reconciliation compares view totals with posted turnover registers.</note-3>
     <note-4>Missing client rate yields an explicit unrated count instead of a silent zero, and reconciliation fails with a typed diagnostic when the difference is not exactly zero.</note-4>
     <note-5>Deferred: the dump margin percentage (non-terminating division and non-additive average), the cartesian unpaid-RFC join, DCS appearance, PostgreSQL adapters and per-project credit grouping.</note-5>
-    <note-6>Implementation evidence: 33 Bun tests, strict typecheck, canonical verify and 829-test full regression.</note-6>
+    <note-6>Implementation evidence: 33 Bun tests, strict typecheck and canonical verify. The ledger port returns every posted register, so reconciliation filters to the two confirmed finance registers and ignores payment/detail registers instead of failing the read.</note-6>
   </notes>
   <CrossLink to="UC-013" relation="implements" />
   <CrossLink to="UC-014" relation="implements" />
